@@ -62,7 +62,7 @@ git2 = { version = "0.21", default-features = false }
 x11rb = { version = "0.13", features = ["xtest"] }
 image = { version = "0.23", default-features = false, features = ["jpeg"] }
 sha2 = { workspace = true }
-rumqttc = { version = "0.24", default-features = false }
+rumqttc = { version = "0.25", default-features = false }
 
 [dev-dependencies]
 criterion = "0.5"

@@ -37,7 +37,7 @@ tree-sitter-rust = "0.23"
 image = { version = "0.23", default-features = false, features = ["png"] }
 streaming-iterator = "0.1"
 pnet_datalink = "0.35"
-rumqttc = { version = "0.24", default-features = false }
+rumqttc = { version = "0.25", default-features = false }
 btleplug = "0.11"
 
 [dev-dependencies]
