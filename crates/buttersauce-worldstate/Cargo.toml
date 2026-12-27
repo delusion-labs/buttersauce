@@ -15,7 +15,7 @@ loom = { version = "0.7", optional = true }
 
 [dev-dependencies]
 arc-swap = "1.9.5"
-criterion = "0.5"
+criterion = "0.8"
 seqlock = "0.2.0"
 
 [features]

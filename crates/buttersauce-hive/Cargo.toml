@@ -65,7 +65,7 @@ sha2 = { workspace = true }
 rumqttc = { version = "0.24", default-features = false }
 
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.8"
 
 [features]
 loom = ["dep:loom"]
