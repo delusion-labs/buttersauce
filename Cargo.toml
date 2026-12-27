@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/buttersauce-events",
+    "crates/buttersauce-blackboard",
+    "crates/buttersauce-worldstate",
+    "crates/reliability-eval",
+    "crates/buttersauce-sandbox",
+    "crates/buttersauce-hive",
+    "crates/buttersauce-audio",
+    "crates/buttersauce-gauntlet",
+    "crates/buttersauce-omniscience",
+    "crates/buttersauce-camera",
+]
+# Tauri app keeps its own Cargo workspace (nested under deck/).
+exclude = ["deck/src-tauri"]
+default-members = ["crates/buttersauce-hive"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Frederico Fernando Murino Nogueira"]
+publish = false
+
+[workspace.lints.rust]
+dead_code = "deny"
+unused_imports = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+todo = "deny"
+unimplemented = "deny"
+disallowed_methods = "deny"
+
+[workspace.dependencies]
+buttersauce-events = { path = "crates/buttersauce-events" }
+buttersauce-blackboard = { path = "crates/buttersauce-blackboard" }
+buttersauce-worldstate = { path = "crates/buttersauce-worldstate" }
+buttersauce-sandbox = { path = "crates/buttersauce-sandbox" }
+buttersauce-omniscience = { path = "crates/buttersauce-omniscience" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "signal", "process"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+jiff = { version = "0.2", features = ["serde"] }
+directories = "5"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking", "stream", "multipart"] }
+rusqlite = { version = "0.41", features = ["bundled", "load_extension"] }
+libc = "0.2"
+notify = "6"
+axum = { version = "0.7", features = ["http1"] }
+tower-http = { version = "0.5", features = ["cors"] }
+hyper = { version = "1", features = ["server", "http1"] }
+bytes = "1"
+futures = "0.3"
+cpal = "0.15"
+regex = "1"
+walkdir = "2"
+which = "6"
+toml = "0.8"
+parking_lot = "0.12"
+base64 = "0.22"
+bytemuck = { version = "1.25", features = ["derive"] }
+sha2 = "0.10"

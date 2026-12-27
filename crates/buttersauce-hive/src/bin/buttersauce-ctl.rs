@@ -1,0 +1,1695 @@
+//! CLI against BUTTERSAUCE blackboard + Rust LLM pool (via bus).
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use buttersauce_blackboard::{Blackboard, BlackboardClient};
+use buttersauce_events::{ButtersauceEvent, AudioCommand, BusOp, BusTopic};
+use buttersauce_omniscience::{semantic_db_path, SemanticWorkspace};
+use clap::{Parser, Subcommand};
+use uuid::Uuid;
+
+fn semantic_workspace() -> Result<SemanticWorkspace, Box<dyn std::error::Error>> {
+    let path = std::env::var_os("BUTTERSAUCE_SEMANTIC_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(semantic_db_path);
+    Ok(SemanticWorkspace::open(path)?)
+}
+
+async fn request_semantic_response(
+    client: &mut BlackboardClient,
+    workspace: &SemanticWorkspace,
+    consumer: &str,
+    domain: &str,
+    payload: &serde_json::Value,
+    response_domains: &[&str],
+    timeout: Duration,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = workspace.record_intent(domain, payload, "buttersauce-ctl")?;
+    client
+        .publish(ButtersauceEvent::workspace_changed(request.cursor))
+        .await?;
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let changes = workspace.pending_changes(consumer, 100)?;
+        for change in changes {
+            let matched = response_domains.contains(&change.record.domain.as_str())
+                && change.record.metadata["request_cursor"] == request.cursor;
+            workspace.advance_consumer_cursor(consumer, change.cursor)?;
+            if matched {
+                return Ok(change.record.metadata);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!(
+                    "timed out waiting for semantic response to cursor {}",
+                    request.cursor
+                ),
+            )
+            .into());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn semantic_intent_domain(kind: &str) -> Option<&str> {
+    match kind {
+        "home_due" => Some("home_due_check"),
+        "home_status" | "home_due_check" | "home_ocr" | "bill_ocr" | "home_inventory"
+        | "home_disk_probe" | "home_mqtt_probe" | "home_energy_probe" | "lab_inventory"
+        | "lab_part_lookup" | "lab_bom" | "lab_crash_decode" | "lab_addr2line" | "lab_status"
+        | "location_update" | "location_get" | "location_status" | "llm_request" | "llm_chat"
+        | "llm_embed" | "llm_throttle" | "gpu_throttle" | "llm_status" | "llm_probe"
+        | "llm_smart" | "llm_smart_reply" | "llm_best_models" | "llm_stream" => Some(kind),
+        "dag_goal" | "autonomous_goal" => Some(kind),
+        _ => None,
+    }
+}
+
+fn semantic_response_domain(kind: &str) -> Option<&'static str> {
+    match kind {
+        "home_due" | "home_due_check" | "home_status" => Some("home_due"),
+        "home_ocr" | "bill_ocr" => Some("home_ocr_result"),
+        "home_inventory" => Some("home_inventory_result"),
+        "home_disk_probe" => Some("home_disk_health"),
+        "home_mqtt_probe" | "home_energy_probe" => Some("home_mqtt_energy"),
+        "lab_inventory" | "lab_part_lookup" => Some("lab_inventory_result"),
+        "lab_bom" => Some("lab_bom_result"),
+        "lab_crash_decode" | "lab_addr2line" => Some("lab_crash_result"),
+        "lab_status" => Some("lab_status_result"),
+        "location_update" => Some("location_fix"),
+        "location_get" | "location_status" => Some("location_status"),
+        "llm_request" | "llm_chat" | "llm_smart" | "llm_smart_reply" | "llm_stream" => {
+            Some("llm_reply")
+        }
+        "llm_embed" => Some("llm_embed_reply"),
+        "llm_throttle" | "gpu_throttle" => Some("gpu_throttle_changed"),
+        "llm_status" => Some("llm_pool_status"),
+        "llm_probe" => Some("llm_probe_done"),
+        "llm_best_models" => Some("llm_best_models_reply"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "buttersauce-ctl",
+    about = "Control client for BUTTERSAUCE blackboard + Rust LLM"
+)]
+struct Args {
+    #[arg(long, env = "BUTTERSAUCE_SOCK")]
+    sock: Option<PathBuf>,
+    #[arg(long, env = "BUTTERSAUCE_BUS_SECRET")]
+    secret: Option<String>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Debug, Subcommand)]
+enum Cmd {
+    /// Read-only environment & onboarding diagnostics (works without running buttersauce-hive)
+    Doctor {
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    Ping,
+    Status,
+    Recent {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    Pub {
+        kind: String,
+        #[arg(long, default_value = "{}")]
+        payload: String,
+    },
+    Lease {
+        resource: String,
+        #[arg(long, default_value = "buttersauce-ctl")]
+        holder: String,
+        #[arg(long, default_value_t = 5_000)]
+        ttl_ms: u64,
+        #[arg(long)]
+        release: bool,
+    },
+    /// Chat via Rust ProviderPool on the hive (replaces orchestrator.py)
+    Llm {
+        prompt: String,
+        #[arg(long, default_value = "fast")]
+        tier: String,
+        #[arg(long)]
+        spoken: bool,
+        #[arg(long, default_value_t = 30)]
+        timeout_secs: u64,
+    },
+    Embed {
+        text: String,
+        #[arg(long, default_value_t = 15)]
+        timeout_secs: u64,
+    },
+    LlmStatus,
+    /// Live probe every registered backend (Gemini/NIM/Groq/PlugSky/OR/Ollama)
+    LlmProbe {
+        #[arg(long, default_value_t = 120)]
+        timeout_secs: u64,
+    },
+    /// Python smart_reply cascade via bus
+    LlmSmart {
+        prompt: String,
+        #[arg(long)]
+        spoken: bool,
+        #[arg(long)]
+        background: bool,
+        #[arg(long, default_value_t = 45)]
+        timeout_secs: u64,
+    },
+    /// Role-ordered model ids from last probe
+    LlmBest {
+        #[arg(long, default_value = "smart")]
+        role: String,
+        #[arg(long, default_value_t = 8)]
+        timeout_secs: u64,
+    },
+    /// Trigger geo_finder → UiDirective OpenModule (map HUD + optional iPhone push)
+    GeoFind {
+        query: String,
+        #[arg(long)]
+        lat: Option<f64>,
+        #[arg(long)]
+        lon: Option<f64>,
+    },
+    /// Inject / query live GPS origin (location_update on buttersauce.sock)
+    Location {
+        #[command(subcommand)]
+        cmd: LocCmd,
+    },
+    /// Life-ops: publish + wait for a reply kind
+    Life {
+        kind: String,
+        #[arg(long, default_value = "{}")]
+        payload: String,
+        #[arg(long)]
+        wait: Option<String>,
+        #[arg(long, default_value_t = 25)]
+        timeout_secs: u64,
+    },
+    /// Audio pipeline diagnostic: measures capture, VAD, ASR, TTS, self-echo, and E2E latency
+    AudioDoctor {
+        #[arg(long, default_value_t = 60)]
+        secs: u64,
+        #[arg(long)]
+        loopback_tts: bool,
+        #[arg(long)]
+        selftest: bool,
+    },
+    /// Send a typed AudioCommand::Speak to the desk speaker floor
+    Speak {
+        text: String,
+    },
+    /// Run Phase H replay evaluation against single-model, cascade, and critic configs
+    HiveEval {
+        #[arg(long)]
+        suite: Option<PathBuf>,
+        #[arg(long)]
+        models: Option<PathBuf>,
+        #[arg(long)]
+        runs: Option<usize>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify live ReAct + CognitiveTrace SSE stream against http://127.0.0.1:7855
+    LiveProof {
+        #[arg(long, default_value = "http://127.0.0.1:7855")]
+        hive_http: String,
+        #[arg(long, default_value_t = 45)]
+        timeout_secs: u64,
+    },
+    /// Run sequential live Hive Mind query battery and write JSONL + Markdown proof reports
+    VoiceProof {
+        #[arg(long, default_value = "http://127.0.0.1:7855")]
+        hive_http: String,
+    },
+    /// Run live web research SSE + /api/mobile/ask proof and write Markdown + JSONL artifacts
+    ResearchProof {
+        #[arg(long, default_value = "http://127.0.0.1:7855")]
+        hive_http: String,
+        #[arg(
+            long,
+            default_value = "Use the web_search tool now: Riforma Cartabia Italian criminal justice reform. Return sourced facts."
+        )]
+        query: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum LocCmd {
+    /// Publish location_update {lat,lon,accuracy_m,source}
+    Set {
+        lat: f64,
+        lon: f64,
+        #[arg(long)]
+        accuracy_m: Option<f64>,
+        #[arg(long, default_value = "ctl")]
+        source: String,
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Ask hive for location_status. No fix means no coordinates.
+    Status {
+        #[arg(long, default_value_t = 8)]
+        timeout_secs: u64,
+    },
+}
+
+fn load_bus_secret_from_env_file() -> Option<String> {
+    if let Ok(s) = std::env::var("BUTTERSAUCE_BUS_SECRET") {
+        if !s.trim().is_empty() {
+            return Some(s);
+        }
+    }
+    let home = std::env::var("HOME").ok()?;
+    let content =
+        std::fs::read_to_string(PathBuf::from(home).join(".config/buttersauce/buttersauce.env")).ok()?;
+    for line in content.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("BUTTERSAUCE_BUS_SECRET=") {
+            let val = rest.trim().trim_matches('"').trim_matches('\'').to_string();
+            if !val.is_empty() {
+                return Some(val);
+            }
+        }
+    }
+    None
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::parse();
+    let resolved_secret = args
+        .secret
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(load_bus_secret_from_env_file);
+    let secret_str = resolved_secret.as_deref().unwrap_or("");
+    match args.cmd {
+        Cmd::Doctor { json } => {
+            let report = run_doctor_checks().await;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_doctor_human(&report);
+            }
+            if !report.ok {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        Cmd::LiveProof {
+            hive_http,
+            timeout_secs,
+        } => {
+            return run_live_proof(&hive_http, secret_str, timeout_secs).await;
+        }
+        Cmd::VoiceProof { hive_http } => {
+            return run_voice_proof(&hive_http, secret_str).await;
+        }
+        Cmd::ResearchProof { hive_http, query } => {
+            return run_research_proof(&hive_http, secret_str, &query).await;
+        }
+        _ => {}
+    }
+
+    let sock = args.sock.unwrap_or_else(Blackboard::default_sock);
+    let mut c = BlackboardClient::connect(&sock).await?;
+    if let Some(secret) = resolved_secret.as_deref().filter(|s| !s.is_empty()) {
+        if let BusOp::Hello {
+            auth_required: true,
+            ..
+        } = &c.hello
+        {
+            c.auth(secret).await?;
+        } else if std::env::var("BUTTERSAUCE_BUS_SECRET").is_ok() {
+            if let Err(err) = c.auth(secret).await {
+                eprintln!("warning: optional auth failed: {err}");
+            }
+        }
+    }
+    match args.cmd {
+        Cmd::Ping => {
+            let ts = c.ping().await?;
+            println!("{{\"ok\":true,\"op\":\"pong\",\"ts\":{ts}}}");
+        }
+        Cmd::Status => {
+            let st = c.status().await?;
+            println!("{}", serde_json::to_string_pretty(&st)?);
+        }
+        Cmd::Recent { limit } => {
+            let events = c.recent(limit).await?;
+            println!("{}", serde_json::to_string_pretty(&events)?);
+        }
+        Cmd::Pub { kind, payload } => {
+            let payload: serde_json::Value = serde_json::from_str(&payload)?;
+            if let Some(domain) = semantic_intent_domain(&kind) {
+                let workspace = semantic_workspace()?;
+                let request = workspace.record_intent(domain, &payload, "buttersauce-ctl")?;
+                c.publish(ButtersauceEvent::workspace_changed(request.cursor))
+                    .await?;
+                println!(
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({
+                        "ok": true,
+                        "op": "queued",
+                        "domain": domain,
+                        "cursor": request.cursor
+                    }))?
+                );
+            } else {
+                let ev = match BusTopic::parse(&kind) {
+                    Some(topic) => {
+                        ButtersauceEvent::publish_topic(topic, payload, Some("buttersauce-ctl".into()))
+                    }
+                    None => {
+                        eprintln!("warning: untyped ad-hoc topic '{kind}'");
+                        ButtersauceEvent::publish(kind, payload, Some("buttersauce-ctl".into()))
+                    }
+                };
+                c.publish(ev).await?;
+                let _pong_ts = c.ping().await?;
+                println!("{{\"ok\":true,\"op\":\"pub\"}}");
+            }
+        }
+        Cmd::Lease {
+            resource,
+            holder,
+            ttl_ms,
+            release,
+        } => {
+            let reply = c.lease_acquire(&resource, &holder, ttl_ms).await?;
+            println!("{}", serde_json::to_string_pretty(&reply)?);
+            if release {
+                if let BusOp::LeaseReply {
+                    ok: true,
+                    lease_id: Some(id),
+                    ..
+                } = &reply
+                {
+                    let r = c.lease_release(id).await?;
+                    println!("{}", serde_json::to_string_pretty(&r)?);
+                }
+            }
+        }
+        Cmd::Llm {
+            prompt,
+            tier,
+            spoken,
+            timeout_secs,
+        } => {
+            let workspace = semantic_workspace()?;
+            let response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_request",
+                &serde_json::json!({
+                    "request_id": Uuid::new_v4().to_string(),
+                    "prompt": prompt,
+                    "tier": tier,
+                    "spoken": spoken,
+                }),
+                &["llm_reply"],
+                Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            println!("{}", serde_json::to_string(&response)?);
+            if response.get("ok") != Some(&serde_json::Value::Bool(true)) {
+                std::process::exit(1);
+            }
+        }
+        Cmd::Embed { text, timeout_secs } => {
+            let workspace = semantic_workspace()?;
+            let mut response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_embed",
+                &serde_json::json!({
+                    "request_id": Uuid::new_v4().to_string(),
+                    "text": text
+                }),
+                &["llm_embed_reply"],
+                Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            // Drop the large embedding array from default CLI output.
+            if let Some(array) = response.get("embedding").and_then(|value| value.as_array()) {
+                response["dims"] = serde_json::json!(array.len());
+                response
+                    .as_object_mut()
+                    .map(|object| object.remove("embedding"));
+            }
+            println!("{}", serde_json::to_string(&response)?);
+        }
+        Cmd::LlmStatus => {
+            let workspace = semantic_workspace()?;
+            let response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_status",
+                &serde_json::json!({}),
+                &["llm_pool_status"],
+                Duration::from_secs(5),
+            )
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&response)?);
+        }
+        Cmd::LlmProbe { timeout_secs } => {
+            let workspace = semantic_workspace()?;
+            let response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_probe",
+                &serde_json::json!({"request_id": Uuid::new_v4().to_string()}),
+                &["llm_probe_done"],
+                Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&response)?);
+        }
+        Cmd::LlmSmart {
+            prompt,
+            spoken,
+            background,
+            timeout_secs,
+        } => {
+            let workspace = semantic_workspace()?;
+            let response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_smart",
+                &serde_json::json!({
+                    "request_id": Uuid::new_v4().to_string(),
+                    "prompt": prompt,
+                    "spoken": spoken,
+                    "background": background,
+                }),
+                &["llm_reply"],
+                Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            println!("{}", serde_json::to_string(&response)?);
+            if response.get("ok") != Some(&serde_json::Value::Bool(true)) {
+                std::process::exit(1);
+            }
+        }
+        Cmd::LlmBest { role, timeout_secs } => {
+            let workspace = semantic_workspace()?;
+            let response = request_semantic_response(
+                &mut c,
+                &workspace,
+                "buttersauce-ctl-llm",
+                "llm_best_models",
+                &serde_json::json!({"role": role}),
+                &["llm_best_models_reply"],
+                Duration::from_secs(timeout_secs),
+            )
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&response)?);
+        }
+        Cmd::GeoFind { query, lat, lon } => {
+            c.subscribe(Some("buttersauce-ctl-geo")).await?;
+            let mut payload = serde_json::json!({ "query": query });
+            if let (Some(a), Some(b)) = (lat, lon) {
+                payload["lat"] = serde_json::json!(a);
+                payload["lon"] = serde_json::json!(b);
+            }
+            c.publish(ButtersauceEvent::publish_topic(
+                BusTopic::GeoFind,
+                payload,
+                Some("buttersauce-ctl".into()),
+            ))
+            .await?;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                if tokio::time::Instant::now() > deadline {
+                    println!(
+                        "{{\"ok\":false,\"error\":\"timeout waiting for geo_finder_result\"}}"
+                    );
+                    std::process::exit(2);
+                }
+                let op = tokio::time::timeout(Duration::from_millis(500), c.recv_op()).await;
+                let Ok(Ok(op)) = op else { continue };
+                match op {
+                    BusOp::Event {
+                        event: ButtersauceEvent::Publish { kind, payload, .. },
+                    } if BusTopic::parse(&kind) == Some(BusTopic::GeoFinderResult) => {
+                        println!("{}", serde_json::to_string_pretty(&payload)?);
+                        break;
+                    }
+                    BusOp::Event {
+                        event: ButtersauceEvent::UiDirective { directive, .. },
+                    } => {
+                        eprintln!(
+                            "{}",
+                            serde_json::to_string(&serde_json::json!({
+                                "ui_directive": directive
+                            }))?
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Cmd::Location { cmd } => match cmd {
+            LocCmd::Set {
+                lat,
+                lon,
+                accuracy_m,
+                source,
+                label,
+            } => {
+                let workspace = semantic_workspace()?;
+                let mut payload = serde_json::json!({
+                    "lat": lat,
+                    "lon": lon,
+                    "source": source,
+                });
+                if let Some(a) = accuracy_m {
+                    payload["accuracy_m"] = serde_json::json!(a);
+                }
+                if let Some(l) = label {
+                    payload["label"] = serde_json::json!(l);
+                }
+                let response = request_semantic_response(
+                    &mut c,
+                    &workspace,
+                    "buttersauce-ctl-location",
+                    "location_update",
+                    &payload,
+                    &["location_fix", "location_error"],
+                    Duration::from_secs(5),
+                )
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&response)?);
+            }
+            LocCmd::Status { timeout_secs } => {
+                let workspace = semantic_workspace()?;
+                let response = request_semantic_response(
+                    &mut c,
+                    &workspace,
+                    "buttersauce-ctl-location",
+                    "location_get",
+                    &serde_json::json!({}),
+                    &["location_status"],
+                    Duration::from_secs(timeout_secs),
+                )
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&response)?);
+            }
+        },
+        Cmd::Life {
+            kind,
+            payload,
+            wait,
+            timeout_secs,
+        } => {
+            let payload: serde_json::Value = serde_json::from_str(&payload)?;
+            if let Some(domain) = semantic_intent_domain(&kind) {
+                let workspace = semantic_workspace()?;
+                if let Some(response_domain) = semantic_response_domain(&kind) {
+                    if wait
+                        .as_deref()
+                        .is_some_and(|requested| requested != response_domain)
+                    {
+                        return Err(format!(
+                            "wait domain for `{kind}` must be `{response_domain}`"
+                        )
+                        .into());
+                    }
+                    let response_domains = if kind == "location_update" {
+                        &["location_fix", "location_error"][..]
+                    } else {
+                        &[response_domain][..]
+                    };
+                    let response = request_semantic_response(
+                        &mut c,
+                        &workspace,
+                        "buttersauce-ctl-life",
+                        domain,
+                        &payload,
+                        response_domains,
+                        Duration::from_secs(timeout_secs),
+                    )
+                    .await?;
+                    println!("{}", serde_json::to_string_pretty(&response)?);
+                } else {
+                    let request = workspace.record_intent(domain, &payload, "buttersauce-ctl")?;
+                    c.publish(ButtersauceEvent::workspace_changed(request.cursor))
+                        .await?;
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "ok": true,
+                            "queued": domain,
+                            "cursor": request.cursor
+                        }))?
+                    );
+                }
+            } else {
+                c.subscribe(Some("buttersauce-ctl-life")).await?;
+                let wait_kind = wait.unwrap_or_else(|| format!("{kind}_result"));
+                let ev = match BusTopic::parse(&kind) {
+                    Some(topic) => {
+                        ButtersauceEvent::publish_topic(topic, payload, Some("buttersauce-ctl".into()))
+                    }
+                    None => ButtersauceEvent::publish(kind.clone(), payload, Some("buttersauce-ctl".into())),
+                };
+                c.publish(ev).await?;
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
+                loop {
+                    if tokio::time::Instant::now() > deadline {
+                        println!("{{\"ok\":false,\"error\":\"timeout waiting for {wait_kind}\"}}");
+                        std::process::exit(2);
+                    }
+                    let op = tokio::time::timeout(Duration::from_millis(500), c.recv_op()).await;
+                    let Ok(Ok(op)) = op else { continue };
+                    if let BusOp::Event {
+                        event:
+                            ButtersauceEvent::Publish {
+                                kind: received_kind,
+                                payload,
+                                ..
+                            },
+                    } = op
+                    {
+                        if received_kind == wait_kind {
+                            println!("{}", serde_json::to_string_pretty(&payload)?);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Cmd::AudioDoctor {
+            secs,
+            loopback_tts,
+            selftest,
+        } => {
+            if selftest {
+                let out = buttersauce_sandbox::run("buttersauce-audio", &["--selftest"])?;
+                println!("{}", out.stdout.trim());
+                if !out.success {
+                    std::process::exit(1);
+                }
+            } else {
+                run_audio_doctor(&mut c, secs, loopback_tts).await?;
+            }
+        }
+        Cmd::Speak { text } => {
+            let tid = Uuid::new_v4().to_string();
+            c.publish(ButtersauceEvent::audio(AudioCommand::Speak {
+                text,
+                turn_id: Some(tid.clone()),
+                via: Some("ctl".into()),
+                chunk_index: None,
+            }))
+            .await?;
+            println!("{}", serde_json::json!({ "ok": true, "turn_id": tid }));
+        }
+        Cmd::HiveEval {
+            suite,
+            models,
+            runs,
+            json,
+        } => {
+            let secret = resolved_secret.as_deref().unwrap_or("");
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(300))
+                .build()?;
+            let mut body = serde_json::Map::new();
+            if let Some(s) = suite {
+                body.insert("suite".into(), serde_json::json!(s));
+            }
+            if let Some(m) = models {
+                body.insert("models".into(), serde_json::json!(m));
+            }
+            if let Some(r) = runs {
+                body.insert("runs".into(), serde_json::json!(r));
+            }
+            let resp = client
+                .post("http://127.0.0.1:7855/api/hive/eval")
+                .bearer_auth(secret)
+                .json(&serde_json::Value::Object(body))
+                .send()
+                .await?;
+            let status = resp.status();
+            let raw = resp.text().await?;
+            if !status.is_success() {
+                return Err(format!("hive-eval HTTP {status}: {raw}").into());
+            }
+            let val: serde_json::Value = serde_json::from_str(&raw)?;
+            if !val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+                return Err(format!("hive-eval failed: {val}").into());
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&val["report"])?);
+            } else {
+                println!("{}", val["markdown"].as_str().unwrap_or(""));
+            }
+        }
+        Cmd::Doctor { .. }
+        | Cmd::LiveProof { .. }
+        | Cmd::VoiceProof { .. }
+        | Cmd::ResearchProof { .. } => {}
+    }
+    Ok(())
+}
+
+fn current_git_branch() -> String {
+    let Ok(repo) = git2::Repository::discover(".") else {
+        return String::new();
+    };
+    let Ok(head) = repo.head() else {
+        return String::new();
+    };
+    head.shorthand().unwrap_or("").trim().to_string()
+}
+
+async fn run_live_proof(
+    hive_http: &str,
+    secret: &str,
+    timeout_secs: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use futures::StreamExt;
+    use std::sync::{Arc, Mutex};
+
+    let base = hive_http.trim_end_matches('/');
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()?;
+    let traces: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let traces_c = Arc::clone(&traces);
+    let sse_url = format!("{base}/sse");
+    let sse_client = client.clone();
+    let sse_secret = secret.to_string();
+    let sse_task = tokio::spawn(async move {
+        let mut req = sse_client.get(&sse_url);
+        if !sse_secret.is_empty() {
+            req = req.bearer_auth(&sse_secret);
+        }
+        let Ok(resp) = req.send().await else {
+            return;
+        };
+        let mut stream = resp.bytes_stream();
+        let mut buf = String::new();
+        while let Some(Ok(chunk)) = stream.next().await {
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+                if let Some(raw) = line.strip_prefix("data:") {
+                    let s = raw.trim();
+                    if s.contains("\"CognitiveTrace\"") {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(s) {
+                            if let Ok(mut guard) = traces_c.lock() {
+                                guard.push(val);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut req = client
+        .post(format!("{base}/api/mobile/ask"))
+        .json(&serde_json::json!({
+            "text": "Check my current GPU load and git branch.",
+            "source": "api",
+            "desk_speak": false
+        }));
+    if !secret.is_empty() {
+        req = req.bearer_auth(secret);
+    }
+    let resp = req.send().await?;
+    let status = resp.status();
+    let raw = resp.text().await?;
+    if !status.is_success() {
+        sse_task.abort();
+        return Err(format!("live-proof HTTP {status}: {raw}").into());
+    }
+    let val: serde_json::Value = serde_json::from_str(&raw)?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sse_task.abort();
+
+    let ok = val.get("ok").and_then(|v| v.as_bool()) == Some(true);
+    let speech = val
+        .get("speech")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let route = val
+        .get("route")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if !ok || speech.is_empty() {
+        return Err(format!("empty speech or not ok: {val}").into());
+    }
+    if !(route.starts_with("react:")
+        || route.starts_with("native_tools:")
+        || route == "react_direct")
+    {
+        return Err(format!("bad route '{route}': {val}").into());
+    }
+    let branch = current_git_branch();
+    if !branch.is_empty() && !speech.contains(&branch) {
+        return Err(format!("missing branch {branch:?} in speech: {speech:?}").into());
+    }
+    if !speech.chars().any(|c| c.is_ascii_digit()) {
+        return Err(format!("missing GPU digit in speech: {speech:?}").into());
+    }
+    let kinds: Vec<String> = match traces.lock() {
+        Ok(v) => v
+            .iter()
+            .filter_map(|e| e.pointer("/trace/kind").and_then(|k| k.as_str()))
+            .map(str::to_string)
+            .collect(),
+        Err(poisoned) => poisoned
+            .into_inner()
+            .iter()
+            .filter_map(|e| e.pointer("/trace/kind").and_then(|k| k.as_str()))
+            .map(str::to_string)
+            .collect(),
+    };
+    let mut required = vec!["heard", "context_injected", "thought", "speak"];
+    if route.starts_with("react:") || route.starts_with("native_tools:") {
+        required.push("tool_call");
+        required.push("tool_result");
+    }
+    for req_k in required {
+        if !kinds.iter().any(|k| k == req_k) {
+            return Err(format!("missing CognitiveTrace '{req_k}' in {kinds:?}").into());
+        }
+    }
+    println!("OK_LIVE_REACT route={route} branch={branch} traces={kinds:?}");
+    Ok(())
+}
+
+async fn run_voice_proof(hive_http: &str, secret: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let queries = [
+        "What time is it right now?",
+        "Who are you and what can you do?",
+        "What is 217 plus 84?",
+        "What is 15 percent of 240?",
+        "What is the current GPU utilization on this machine? Use sys_inspect.",
+        "Explain barge-in in one short sentence.",
+        "Summarize BUTTERSAUCE Hive architecture in one sentence.",
+    ];
+    let base = hive_http.trim_end_matches('/');
+    let default_out_dir = std::env::var_os("BUTTERSAUCE_ROOT")
+        .or_else(|| std::env::var_os("BUTTERSAUCE_REPO"))
+        .map(PathBuf::from)
+        .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().join("buttersauce")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("run/voice-proof");
+    let out_dir = std::env::var_os("BUTTERSAUCE_PROOF_OUT")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(default_out_dir);
+    std::fs::create_dir_all(&out_dir)?;
+    let ts = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let jsonl_path = out_dir.join(format!("voice-proof-{ts}.jsonl"));
+    let md_path = out_dir.join(format!("PROOF-{ts}.md"));
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()?;
+    let mut rows = Vec::new();
+    let mut md_lines = vec![
+        format!("# BUTTERSAUCE Native Rust Voice Proof ({ts})"),
+        String::new(),
+        "| # | Query | Route | Elapsed (ms) | Speech Preview |".to_string(),
+        "|---|---|---|---|---|".to_string(),
+    ];
+    let mut pass_count = 0usize;
+    for (idx, q) in queries.iter().enumerate() {
+        let mut req = client
+            .post(format!("{base}/api/mobile/ask"))
+            .json(&serde_json::json!({
+                "text": q,
+                "source": "voice_proof",
+                "desk_speak": false
+            }));
+        if !secret.is_empty() {
+            req = req.bearer_auth(secret);
+        }
+        let res = req.send().await?.json::<serde_json::Value>().await?;
+        let ok = res.get("ok").and_then(|v| v.as_bool()) == Some(true)
+            && !res
+                .get("speech")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .is_empty();
+        if ok {
+            pass_count += 1;
+        }
+        let route = res.get("route").and_then(|v| v.as_str()).unwrap_or("?");
+        let elapsed_ms = res.get("elapsed_ms").and_then(|v| v.as_u64()).unwrap_or(0);
+        let speech = res
+            .get("speech")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .replace(['\n', '|'], " ");
+        let preview: String = speech.chars().take(120).collect();
+        md_lines.push(format!(
+            "| {} | {} | `{}` | {} | {} |",
+            idx + 1,
+            q,
+            route,
+            elapsed_ms,
+            preview
+        ));
+        rows.push(serde_json::to_string(&serde_json::json!({
+            "n": idx + 1,
+            "query": q,
+            "ok": ok,
+            "route": route,
+            "elapsed_ms": elapsed_ms,
+            "speech": res.get("speech"),
+        }))?);
+        println!(
+            "[voice-proof {}/{}] ok={ok} route={route} ({elapsed_ms}ms)",
+            idx + 1,
+            queries.len()
+        );
+    }
+    std::fs::write(&jsonl_path, rows.join("\n") + "\n")?;
+    std::fs::write(&md_path, md_lines.join("\n") + "\n")?;
+    println!(
+        "VOICE_PROOF_DONE passed={pass_count}/{} md={} jsonl={}",
+        queries.len(),
+        md_path.display(),
+        jsonl_path.display()
+    );
+    if pass_count != queries.len() {
+        return Err(format!("voice-proof failed: {pass_count}/{} passed", queries.len()).into());
+    }
+    Ok(())
+}
+
+async fn run_research_proof(
+    hive_http: &str,
+    secret: &str,
+    query: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use futures::StreamExt;
+    use std::sync::{Arc, Mutex};
+
+    let base = hive_http.trim_end_matches('/');
+    let default_out_dir = std::env::var_os("BUTTERSAUCE_ROOT")
+        .or_else(|| std::env::var_os("BUTTERSAUCE_REPO"))
+        .map(PathBuf::from)
+        .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().join("buttersauce")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("run/voice-proof");
+    let out_dir = std::env::var_os("BUTTERSAUCE_PROOF_OUT")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(default_out_dir);
+    std::fs::create_dir_all(&out_dir)?;
+    let ts = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let sse_path = out_dir.join(format!("sse-research-{ts}.jsonl"));
+    let md_path = out_dir.join(format!("PROOF-research-{ts}.md"));
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()?;
+    let sse_lines: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sse_lines_c = Arc::clone(&sse_lines);
+    let sse_url = format!("{base}/sse");
+    let sse_client = client.clone();
+    let sse_secret = secret.to_string();
+    let sse_task = tokio::spawn(async move {
+        let mut req = sse_client.get(&sse_url);
+        if !sse_secret.is_empty() {
+            req = req.bearer_auth(&sse_secret);
+        }
+        let Ok(resp) = req.send().await else {
+            return;
+        };
+        let mut stream = resp.bytes_stream();
+        let mut buf = String::new();
+        while let Some(Ok(chunk)) = stream.next().await {
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+                if let Some(raw) = line.strip_prefix("data:") {
+                    if let Ok(mut guard) = sse_lines_c.lock() {
+                        guard.push(raw.trim().to_string());
+                    }
+                }
+            }
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut req = client
+        .post(format!("{base}/api/mobile/ask"))
+        .json(&serde_json::json!({
+            "text": query,
+            "source": "research_proof",
+            "desk_speak": false
+        }));
+    if !secret.is_empty() {
+        req = req.bearer_auth(secret);
+    }
+    let val = req.send().await?.json::<serde_json::Value>().await?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sse_task.abort();
+
+    let captured = match sse_lines.lock() {
+        Ok(v) => v.join("\n"),
+        Err(poisoned) => poisoned.into_inner().join("\n"),
+    };
+    std::fs::write(&sse_path, captured + "\n")?;
+    let speech = val.get("speech").and_then(|v| v.as_str()).unwrap_or("");
+    let route = val.get("route").and_then(|v| v.as_str()).unwrap_or("");
+    std::fs::write(
+        &md_path,
+        format!(
+            "# BUTTERSAUCE Research Proof ({ts})\n\n- **Query:** {query}\n- **Route:** `{route}`\n- **Response:**\n\n{speech}\n"
+        ),
+    )?;
+    println!(
+        "RESEARCH_PROOF_DONE ok={} route={route} md={} sse={}",
+        val.get("ok").and_then(|v| v.as_bool()) == Some(true),
+        md_path.display(),
+        sse_path.display()
+    );
+    Ok(())
+}
+
+async fn run_audio_doctor(
+    c: &mut BlackboardClient,
+    secs: u64,
+    loopback_tts: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use buttersauce_events::{FloorOwner, TraceEvent};
+    use std::collections::VecDeque;
+    use std::time::Instant;
+
+    c.subscribe(Some("buttersauce-audio-doctor")).await?;
+
+    let voice_live_path = std::env::var_os("BUTTERSAUCE_ROOT")
+        .or_else(|| std::env::var_os("BUTTERSAUCE_REPO"))
+        .map(PathBuf::from)
+        .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().join("buttersauce")))
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("run/voice-live.json");
+
+    let mut live_samples = 0u64;
+    let mut rms_sum = 0.0f64;
+    let mut rms_peak = 0.0f64;
+    let mut floor_think_samples = 0u64;
+    let mut floor_speak_samples = 0u64;
+    let mut floor_hear_samples = 0u64;
+    let mut floor_idle_samples = 0u64;
+
+    let mut vad_starts = 0u64;
+    let mut vad_starts_during_speak = 0u64;
+    let mut turns_begun = 0u64;
+    let mut transcripts_total = 0u64;
+    let mut transcripts_empty = 0u64;
+    let mut transcripts_hallucinated = 0u64;
+    let mut transcripts_echo = 0u64;
+    let mut tts_queued = 0u64;
+    let mut tts_speaking_events = 0u64;
+    let mut interrupts = 0u64;
+    let mut e2e_latencies_ms: Vec<u64> = Vec::new();
+
+    let mut recent_tts: VecDeque<(Instant, String)> = VecDeque::new();
+    let mut last_transcript_at: Option<Instant> = None;
+    let mut current_floor = FloorOwner::Idle;
+
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(secs);
+    let mut next_sample = Instant::now();
+    let mut next_loopback = Instant::now() + Duration::from_secs(1);
+    let loopback_phrases = [
+        "Testing acoustic echo cancellation on the desk speaker.",
+        "Measuring microphone bleed during active speech playback.",
+        "Zero transcripts should return from the loopback fixture.",
+    ];
+    let mut lb_idx = 0usize;
+
+    while Instant::now() < deadline {
+        if loopback_tts && Instant::now() >= next_loopback {
+            let phrase = loopback_phrases[lb_idx % loopback_phrases.len()];
+            lb_idx += 1;
+            let tid = Uuid::new_v4().to_string();
+            if let Err(err) = c
+                .publish(ButtersauceEvent::audio(AudioCommand::Speak {
+                    text: phrase.to_string(),
+                    turn_id: Some(tid),
+                    via: Some("audio_doctor_loopback".into()),
+                    chunk_index: None,
+                }))
+                .await
+            {
+                eprintln!("audio-doctor loopback publish warning: {err}");
+            }
+            next_loopback = Instant::now() + Duration::from_secs(9);
+        }
+
+        if Instant::now() >= next_sample {
+            next_sample = Instant::now() + Duration::from_millis(100);
+            if let Ok(raw) = std::fs::read_to_string(&voice_live_path) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    live_samples += 1;
+                    let rms = v.get("rms").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    rms_sum += rms;
+                    if rms > rms_peak {
+                        rms_peak = rms;
+                    }
+                    match v.get("floor").and_then(|x| x.as_str()).unwrap_or("idle") {
+                        "think" => floor_think_samples += 1,
+                        "speak" => floor_speak_samples += 1,
+                        "hear" => floor_hear_samples += 1,
+                        _ => floor_idle_samples += 1,
+                    }
+                }
+            }
+        }
+
+        let op = tokio::time::timeout(Duration::from_millis(80), c.recv_op()).await;
+        let Ok(Ok(BusOp::Event { event })) = op else {
+            continue;
+        };
+
+        // Prune TTS history > 10s
+        while let Some((t, _)) = recent_tts.front() {
+            if t.elapsed() > Duration::from_secs(10) {
+                recent_tts.pop_front();
+            } else {
+                break;
+            }
+        }
+
+        match event {
+            ButtersauceEvent::TurnBegin { .. } => {
+                turns_begun += 1;
+            }
+            ButtersauceEvent::FloorChanged { owner, .. } => {
+                current_floor = owner;
+                if owner == FloorOwner::Speaking {
+                    tts_speaking_events += 1;
+                    if let Some(t0) = last_transcript_at.take() {
+                        e2e_latencies_ms.push(t0.elapsed().as_millis() as u64);
+                    }
+                }
+            }
+            ButtersauceEvent::Interrupted { .. } => {
+                interrupts += 1;
+            }
+            ButtersauceEvent::CognitiveTrace { trace: tr, .. } => match tr {
+                TraceEvent::Vad { state, .. } if state == "speech_start" => {
+                    vad_starts += 1;
+                    if current_floor == FloorOwner::Speaking {
+                        vad_starts_during_speak += 1;
+                    }
+                }
+                TraceEvent::Speak { .. } => {
+                    if let Some(t0) = last_transcript_at.take() {
+                        e2e_latencies_ms.push(t0.elapsed().as_millis() as u64);
+                    }
+                }
+                _ => {}
+            },
+            ButtersauceEvent::AudioCommand {
+                command: AudioCommand::Speak { text, .. },
+                ..
+            } => {
+                tts_queued += 1;
+                recent_tts.push_back((Instant::now(), text.to_ascii_lowercase()));
+            }
+            ButtersauceEvent::FinalTranscript { text, .. } => {
+                transcripts_total += 1;
+                last_transcript_at = Some(Instant::now());
+                let lower = text.trim().to_ascii_lowercase();
+                if lower.is_empty() {
+                    transcripts_empty += 1;
+                } else if lower.contains("geomap")
+                    || lower.contains("codediff")
+                    || lower.contains("visioncam")
+                    || lower.contains("labbench")
+                {
+                    transcripts_hallucinated += 1;
+                }
+                let is_echo = recent_tts.iter().any(|(_, tts)| {
+                    let words: Vec<&str> = lower.split_whitespace().collect();
+                    if words.is_empty() {
+                        return false;
+                    }
+                    let hits = words
+                        .iter()
+                        .filter(|w| w.len() >= 3 && tts.contains(**w))
+                        .count();
+                    hits * 2 >= words.len()
+                });
+                if is_echo {
+                    transcripts_echo += 1;
+                }
+                eprintln!(
+                    "[audio-doctor] FinalTranscript: {:?} (echo={is_echo})",
+                    text
+                );
+            }
+            _ => {}
+        }
+    }
+
+    e2e_latencies_ms.sort_unstable();
+    let p50 = e2e_latencies_ms.get(e2e_latencies_ms.len() / 2).copied();
+    let p99 = e2e_latencies_ms
+        .get((e2e_latencies_ms.len() * 99) / 100)
+        .copied();
+    let report = serde_json::json!({
+        "duration_secs": secs,
+        "loopback_tts": loopback_tts,
+        "capture": {
+            "voice_live_samples": live_samples,
+            "rms_avg": if live_samples > 0 { rms_sum / live_samples as f64 } else { 0.0 },
+            "rms_peak": rms_peak,
+            "floor_distribution": {
+                "idle": floor_idle_samples,
+                "hear": floor_hear_samples,
+                "think": floor_think_samples,
+                "speak": floor_speak_samples,
+            }
+        },
+        "vad": {
+            "segments_opened": turns_begun,
+            "vad_speech_starts": vad_starts,
+            "vad_starts_during_speak": vad_starts_during_speak,
+        },
+        "asr": {
+            "transcripts_total": transcripts_total,
+            "transcripts_empty": transcripts_empty,
+            "transcripts_prompt_hallucinations": transcripts_hallucinated,
+        },
+        "tts": {
+            "sentences_queued": tts_queued,
+            "speaking_transitions": tts_speaking_events,
+            "interrupts": interrupts,
+        },
+        "echo": {
+            "self_echo_transcripts": transcripts_echo,
+            "self_echo_rate": if transcripts_total > 0 {
+                transcripts_echo as f64 / transcripts_total as f64
+            } else {
+                0.0
+            },
+        },
+        "e2e_ms": {
+            "samples": e2e_latencies_ms.len(),
+            "p50": p50,
+            "p99": p99,
+        }
+    });
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct DoctorCheck {
+    id: &'static str,
+    required: bool,
+    status: &'static str, // "pass" | "warn" | "fail"
+    detail: String,
+    fix_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct DoctorReport {
+    ok: bool,
+    local_only: bool,
+    buttersauce_root: String,
+    checks: Vec<DoctorCheck>,
+}
+
+fn resolve_doctor_root() -> PathBuf {
+    if let Ok(r) = std::env::var("BUTTERSAUCE_ROOT") {
+        let trimmed = r.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join("models.toml").is_file() || cwd.join("Cargo.toml").is_file() {
+            return cwd;
+        }
+    }
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("buttersauce"))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn evaluate_doctor_ok(checks: &[DoctorCheck]) -> bool {
+    checks.iter().all(|c| !c.required || c.status == "pass")
+}
+
+async fn run_doctor_checks() -> DoctorReport {
+    let root = resolve_doctor_root();
+    let local_only = matches!(
+        std::env::var("BUTTERSAUCE_LOCAL_ONLY").ok().as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    );
+    let mut checks = Vec::new();
+
+    // 1. Bubblewrap + unprivileged user namespaces (required)
+    let bwrap_probe = buttersauce_sandbox::run(
+        "bwrap",
+        &[
+            "--ro-bind",
+            "/",
+            "/",
+            "--tmpfs",
+            "/tmp",
+            "--unshare-user",
+            "--unshare-net",
+            "--",
+            "true",
+        ],
+    );
+    match bwrap_probe {
+        Ok(o) if o.success => checks.push(DoctorCheck {
+            id: "bwrap_userns",
+            required: true,
+            status: "pass",
+            detail: "bwrap present and unprivileged userns+netns containment functional".into(),
+            fix_hint: None,
+        }),
+        Ok(o) => {
+            let err_txt = o.stderr.trim().to_string();
+            let apparmor_restricted = std::fs::read_to_string(
+                "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+            )
+            .ok()
+            .is_some_and(|v| v.trim() == "1");
+            let hint = if apparmor_restricted {
+                "Ubuntu AppArmor restricts unprivileged userns (kernel.apparmor_restrict_unprivileged_userns=1). Install a bwrap AppArmor profile or run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0".to_string()
+            } else {
+                "Install bubblewrap (sudo apt install bubblewrap) and ensure unprivileged user namespaces are enabled.".to_string()
+            };
+            checks.push(DoctorCheck {
+                id: "bwrap_userns",
+                required: true,
+                status: "fail",
+                detail: format!("bwrap containment probe failed (exit {}): {err_txt}", o.code),
+                fix_hint: Some(hint),
+            });
+        }
+        Err(err) => checks.push(DoctorCheck {
+            id: "bwrap_userns",
+            required: true,
+            status: "fail",
+            detail: format!("bwrap not executable: {err}"),
+            fix_hint: Some("Install bubblewrap: sudo apt install bubblewrap".into()),
+        }),
+    }
+
+    // 2. BUTTERSAUCE_ROOT & config files (models.toml + buttersauce.toml)
+    let models_path = std::env::var_os("BUTTERSAUCE_MODELS_TOML")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("models.toml"));
+    let buttersauce_toml = std::env::var_os("BUTTERSAUCE_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let direct = root.join("buttersauce.toml");
+            if direct.is_file() {
+                direct
+            } else {
+                root.join("packaging/buttersauce.toml")
+            }
+        });
+    let models_ok = std::fs::read_to_string(&models_path)
+        .ok()
+        .is_some_and(|s| toml::from_str::<toml::Value>(&s).is_ok());
+    let buttersauce_ok = std::fs::read_to_string(&buttersauce_toml)
+        .ok()
+        .is_some_and(|s| toml::from_str::<toml::Value>(&s).is_ok());
+    let root_writable = std::fs::metadata(&root)
+        .map(|m| m.is_dir() && !m.permissions().readonly())
+        .unwrap_or(false);
+    if models_ok && buttersauce_ok && root_writable {
+        checks.push(DoctorCheck {
+            id: "config_and_root",
+            required: true,
+            status: "pass",
+            detail: format!(
+                "BUTTERSAUCE_ROOT writable; valid {} and {}",
+                models_path.display(),
+                buttersauce_toml.display()
+            ),
+            fix_hint: None,
+        });
+    } else {
+        checks.push(DoctorCheck {
+            id: "config_and_root",
+            required: true,
+            status: "fail",
+            detail: format!(
+                "root_writable={root_writable}, models.toml({}): ok={models_ok}, buttersauce.toml({}): ok={buttersauce_ok}",
+                models_path.display(),
+                buttersauce_toml.display()
+            ),
+            fix_hint: Some("Set BUTTERSAUCE_ROOT to the repository or install dir containing valid models.toml and buttersauce.toml.".into()),
+        });
+    }
+
+    // 3. Ollama reachability + installed local models
+    let ollama_base = std::env::var("OLLAMA_API_BASE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+    let tags_url = format!("{}/api/tags", ollama_base.trim_end_matches('/'));
+    let http_client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build();
+    match http_client {
+        Ok(client) => match client.get(&tags_url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let body = resp.json::<serde_json::Value>().await.ok();
+                let names: Vec<String> = body
+                    .as_ref()
+                    .and_then(|v| v.get("models"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_else(Vec::new);
+                let has_chat = names
+                    .iter()
+                    .any(|n| n.starts_with("llama3.2") || n.starts_with("qwen2.5") || n.starts_with("hermes3"));
+                let has_embed = names.iter().any(|n| n.starts_with("nomic-embed-text"));
+                if has_chat && has_embed {
+                    checks.push(DoctorCheck {
+                        id: "ollama_local",
+                        required: true,
+                        status: "pass",
+                        detail: format!(
+                            "Ollama reachable at {ollama_base}; {} model(s) installed (chat + nomic-embed-text ready, zero paid keys required)",
+                            names.len()
+                        ),
+                        fix_hint: None,
+                    });
+                } else {
+                    checks.push(DoctorCheck {
+                        id: "ollama_local",
+                        required: false,
+                        status: "warn",
+                        detail: format!(
+                            "Ollama reachable at {ollama_base} ({} models), missing recommended local models (has_chat={has_chat}, has_embed={has_embed})",
+                            names.len()
+                        ),
+                        fix_hint: Some("Run: ollama pull llama3.2:latest && ollama pull nomic-embed-text".into()),
+                    });
+                }
+            }
+            Ok(resp) => checks.push(DoctorCheck {
+                id: "ollama_local",
+                required: local_only,
+                status: if local_only { "fail" } else { "warn" },
+                detail: format!("Ollama at {ollama_base} returned HTTP {}", resp.status().as_u16()),
+                fix_hint: Some("Start Ollama: systemctl start ollama (or ollama serve)".into()),
+            }),
+            Err(err) => checks.push(DoctorCheck {
+                id: "ollama_local",
+                required: local_only,
+                status: if local_only { "fail" } else { "warn" },
+                detail: format!("Ollama unreachable at {ollama_base}: {err}"),
+                fix_hint: Some("Install & start Ollama (https://ollama.com) then run: ollama pull llama3.2:latest && ollama pull nomic-embed-text".into()),
+            }),
+        },
+        Err(err) => checks.push(DoctorCheck {
+            id: "ollama_local",
+            required: false,
+            status: "warn",
+            detail: format!("HTTP client init failed: {err}"),
+            fix_hint: None,
+        }),
+    }
+
+    // 4. vendor/vec0.so provenance & load check (optional: graceful FTS5 fallback)
+    let vec_path = root.join("vendor/vec0.so");
+    const PINNED_VEC0_SHA256: &str =
+        "754b46a02b3caba9b1c75aeaeb8f8177a61f527b531151f7de5324ba4c10d444";
+    if vec_path.is_file() {
+        let sha_ok = buttersauce_sandbox::run("sha256sum", &[&vec_path.display().to_string()])
+            .ok()
+            .filter(|o| o.success)
+            .and_then(|o| o.stdout.split_whitespace().next().map(str::to_string));
+        match sha_ok {
+            Some(ref digest) if digest == PINNED_VEC0_SHA256 => checks.push(DoctorCheck {
+                id: "vec0_extension",
+                required: false,
+                status: "pass",
+                detail: format!(
+                    "{} present and matches pinned sqlite-vec SHA-256 ({digest})",
+                    vec_path.display()
+                ),
+                fix_hint: None,
+            }),
+            Some(digest) => checks.push(DoctorCheck {
+                id: "vec0_extension",
+                required: false,
+                status: "warn",
+                detail: format!(
+                    "{} present with custom SHA-256 {digest} (pinned: {PINNED_VEC0_SHA256})",
+                    vec_path.display()
+                ),
+                fix_hint: Some("Run ./scripts/verify-vec0.sh or rebuild sqlite-vec from https://github.com/asg017/sqlite-vec".into()),
+            }),
+            None => checks.push(DoctorCheck {
+                id: "vec0_extension",
+                required: false,
+                status: "warn",
+                detail: format!("{} present (sha256sum unavailable)", vec_path.display()),
+                fix_hint: Some("Verify with ./scripts/verify-vec0.sh".into()),
+            }),
+        }
+    } else {
+        checks.push(DoctorCheck {
+            id: "vec0_extension",
+            required: false,
+            status: "warn",
+            detail: "vendor/vec0.so absent — BUTTERSAUCE will run cleanly in FTS5 lexical-only memory mode".into(),
+            fix_hint: Some("Optional vector search: build sqlite-vec (https://github.com/asg017/sqlite-vec) and copy dist/vec0.so to vendor/vec0.so".into()),
+        });
+    }
+
+    // 5. Desktop GTK3 / WebKitGTK & optional hardware hints
+    let webkit_present = std::path::Path::new("/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0").exists()
+        || std::path::Path::new("/usr/lib/libwebkit2gtk-4.1.so.0").exists();
+    let cam_present = std::path::Path::new("/dev/video0").exists();
+    let pw_present = buttersauce_sandbox::run("which", &["pw-cat"])
+        .map(|o| o.success)
+        .unwrap_or(false);
+    checks.push(DoctorCheck {
+        id: "desktop_and_peripherals",
+        required: false,
+        status: if webkit_present { "pass" } else { "warn" },
+        detail: format!(
+            "webkit2gtk-4.1={webkit_present}, pipewire_pw_cat={pw_present}, camera_video0={cam_present}"
+        ),
+        fix_hint: if webkit_present {
+            None
+        } else {
+            Some("Install Tauri Linux desktop libs: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0".into())
+        },
+    });
+
+    let ok = evaluate_doctor_ok(&checks);
+    DoctorReport {
+        ok,
+        local_only,
+        buttersauce_root: root.display().to_string(),
+        checks,
+    }
+}
+
+fn print_doctor_human(report: &DoctorReport) {
+    println!(
+        "BUTTERSAUCE Doctor — {} (BUTTERSAUCE_ROOT={}, local_only={})",
+        if report.ok { "READY" } else { "ISSUES FOUND" },
+        report.buttersauce_root,
+        report.local_only
+    );
+    for c in &report.checks {
+        let tag = match c.status {
+            "pass" => "PASS",
+            "warn" => "WARN",
+            _ => "FAIL",
+        };
+        let req = if c.required { "required" } else { "optional" };
+        println!("  [{tag}] {:<24} ({req}) {}", c.id, c.detail);
+        if let Some(ref hint) = c.fix_hint {
+            println!("         fix: {hint}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod doctor_tests {
+    use super::*;
+
+    #[test]
+    fn evaluate_doctor_ok_requires_only_required_checks() {
+        let ok_with_warn = vec![
+            DoctorCheck {
+                id: "bwrap_userns",
+                required: true,
+                status: "pass",
+                detail: "ok".into(),
+                fix_hint: None,
+            },
+            DoctorCheck {
+                id: "vec0_extension",
+                required: false,
+                status: "warn",
+                detail: "fts5 only".into(),
+                fix_hint: Some("build vec0".into()),
+            },
+        ];
+        assert!(evaluate_doctor_ok(&ok_with_warn));
+
+        let fail_required = vec![DoctorCheck {
+            id: "bwrap_userns",
+            required: true,
+            status: "fail",
+            detail: "missing".into(),
+            fix_hint: Some("install bwrap".into()),
+        }];
+        assert!(!evaluate_doctor_ok(&fail_required));
+    }
+}

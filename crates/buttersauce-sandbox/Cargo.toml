@@ -1,0 +1,15 @@
+[package]
+name = "buttersauce-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Sole process-spawn gate — typed argv allowlist (no bash -lc)"
+
+[dependencies]
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

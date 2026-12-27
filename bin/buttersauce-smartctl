@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run host smartctl with Docker --privileged so NVMe SMART works without
+# passwordless sudo / disk group. Falls back to bare smartctl when already root.
+set -euo pipefail
+SMARTCTL_BIN="${BUTTERSAUCE_SMARTCTL_BIN:-/usr/sbin/smartctl}"
+OUT="$(mktemp)"
+ERR="$(mktemp)"
+cleanup() { rm -f "$OUT" "$ERR"; }
+trap cleanup EXIT
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  exec "$SMARTCTL_BIN" "$@"
+fi
+
+set +e
+"$SMARTCTL_BIN" "$@" >"$OUT" 2>"$ERR"
+rc=$?
+set -e
+if [[ $rc -eq 0 ]]; then
+  cat "$OUT"
+  [[ -s "$ERR" ]] && cat "$ERR" >&2
+  exit 0
+fi
+
+combined="$(cat "$OUT" "$ERR" 2>/dev/null || true)"
+if ! grep -qi 'permission denied' <<<"$combined"; then
+  printf '%s' "$combined"
+  exit "$rc"
+fi
+
+# Permission denied → elevate via docker (operator must be in docker group).
+IMG="${BUTTERSAUCE_SMARTCTL_IMAGE:-rust:1.93.1-bookworm}"
+exec docker run --rm --privileged --network=none \
+  -v "$SMARTCTL_BIN:/usr/sbin/smartctl:ro" \
+  -v /lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:ro \
+  -v /lib64/ld-linux-x86-64.so.2:/lib64/ld-linux-x86-64.so.2:ro \
+  -v /usr/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu:ro \
+  "$IMG" /usr/sbin/smartctl "$@"

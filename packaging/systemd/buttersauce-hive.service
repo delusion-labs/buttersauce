@@ -1,0 +1,22 @@
+[Unit]
+Description=BUTTERSAUCE Rust hive-mind supervisor (blackboard + OODA + SSE)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/buttersauce
+ExecStart=%h/.local/share/buttersauce/bin/buttersauce-hive --sock %h/.local/share/buttersauce/run/buttersauce.sock
+Restart=always
+RestartSec=2
+Environment=RUST_LOG=info
+Environment=BUTTERSAUCE_ROOT=%h/.local/share/buttersauce
+Environment=BUTTERSAUCE_CONFIG=%h/.local/share/buttersauce/buttersauce.toml
+Environment=BUTTERSAUCE_SOCK=%h/.local/share/buttersauce/run/buttersauce.sock
+Environment=BUTTERSAUCE_SSE_BIND=127.0.0.1:7855
+Environment=OLLAMA_API_BASE=http://127.0.0.1:11434
+Environment=PATH=%h/.local/share/buttersauce/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/buttersauce/env
+
+[Install]
+WantedBy=default.target
+
