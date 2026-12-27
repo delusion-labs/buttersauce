@@ -1,0 +1,82 @@
+# BUTTERSAUCE Public Local-First Role-to-Model Binding (Ollama Default)
+# Works out of the box under BUTTERSAUCE_LOCAL_ONLY=1 with zero cloud keys.
+# Configure cloud providers (Anthropic, OpenAI, Gemini, OpenRouter) in Settings -> Models & Keys.
+
+[thresholds]
+fast_path_max_chars = 96
+max_turn_cost_usd = 0.05
+max_nodes_per_dag = 10
+max_dag_depth = 4
+min_eval_cases_for_ci = 50
+eval_runs_per_case = 3
+eval_temperature = 0.0
+eval_seed = 42
+max_parallel_cloud = 4
+max_parallel_local = 2
+vram_headroom_for_local_mb = 4096
+psi_mem_defer_pct = 25.0
+
+[roles]
+planner = "ollama-qwen14b"
+worker_fast = "ollama-fast"
+worker_alt = "ollama-fast"
+worker_strong = "ollama-qwen14b"
+critic = "ollama-qwen14b"
+executor = "ollama-fast"
+
+[[models]]
+id = "ollama-fast"
+provider = "ollama"
+model = "llama3.2:latest"
+family = "llama3"
+tier = "fast_voice"
+priority = 1
+local_gpu = true
+vram_bytes = 2_600_000_000
+timeout_ms = 20000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-qwen14b"
+provider = "ollama-qwen14b"
+model = "qwen2.5:14b"
+family = "qwen2.5"
+tier = "deep_reasoning"
+priority = 2
+local_gpu = true
+vram_bytes = 9_500_000_000
+timeout_ms = 60000
+max_tokens = 2048
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-vision"
+provider = "ollama"
+model = "qwen2.5vl:3b"
+family = "qwen2.5vl"
+tier = "vision"
+priority = 3
+local_gpu = true
+vram_bytes = 3_200_000_000
+timeout_ms = 30000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-embed"
+provider = "ollama-embed"
+model = "nomic-embed-text"
+family = "nomic-embed"
+tier = "embedding"
+priority = 4
+local_gpu = true
+vram_bytes = 400_000_000
+timeout_ms = 10000
+max_tokens = 512
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+

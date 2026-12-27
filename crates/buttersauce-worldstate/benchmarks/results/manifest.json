@@ -1,0 +1,121 @@
+{
+  "schema_version": 2,
+  "run_id": "worldstate-mixed-2026-12-17",
+  "source_revision": "b98445d012682606f9b38af6b597ff1cd8eca4c5",
+  "artifacts": [
+    {
+      "path": "worldstate-mixed-2026-12-17.json",
+      "sha256": "4970c50670626a5d0ea331fb76fa30ce2ff2502142bcf4a92939d29d3cb5362e"
+    }
+  ],
+  "claims": [
+    {
+      "id": "buttersauce-vs-arc-swap-64-readers",
+      "statement": "In this 30-round mixed workload, the paired median BUTTERSAUCE-to-arc-swap latency ratio was 0.332 with a 95% percentile bootstrap interval of 0.322 to 0.350; lower latency is faster.",
+      "evidence": {
+        "kind": "measured",
+        "sample_count": {
+          "artifact": "worldstate-mixed-2026-12-17.json",
+          "pointer": "/study/run_count",
+          "operator": "equals",
+          "expected": 30
+        },
+        "artifacts": [
+          "worldstate-mixed-2026-12-17.json"
+        ],
+        "assertions": [
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/arc_swap/median_ratio",
+            "operator": "equals",
+            "expected": 0.33173527971649497
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/arc_swap/bootstrap_95_percentile_ratio_interval/0",
+            "operator": "equals",
+            "expected": 0.32182014133121123
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/arc_swap/bootstrap_95_percentile_ratio_interval/1",
+            "operator": "equals",
+            "expected": 0.3502370680504776
+          }
+        ]
+      }
+    },
+    {
+      "id": "buttersauce-vs-rwlock-64-readers",
+      "statement": "In this 30-round mixed workload, the paired median BUTTERSAUCE-to-RwLock latency ratio was 0.098 with a 95% percentile bootstrap interval of 0.084 to 0.106; lower latency is faster.",
+      "evidence": {
+        "kind": "measured",
+        "sample_count": {
+          "artifact": "worldstate-mixed-2026-12-17.json",
+          "pointer": "/study/run_count",
+          "operator": "equals",
+          "expected": 30
+        },
+        "artifacts": [
+          "worldstate-mixed-2026-12-17.json"
+        ],
+        "assertions": [
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/std_rwlock/median_ratio",
+            "operator": "equals",
+            "expected": 0.09761567464927577
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/std_rwlock/bootstrap_95_percentile_ratio_interval/0",
+            "operator": "equals",
+            "expected": 0.08421686019011057
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/std_rwlock/bootstrap_95_percentile_ratio_interval/1",
+            "operator": "equals",
+            "expected": 0.10648049443129906
+          }
+        ]
+      }
+    },
+    {
+      "id": "buttersauce-vs-amanieu-seqlock-64-readers",
+      "statement": "In this 30-round mixed workload, the paired median BUTTERSAUCE-to-Amanieu-seqlock latency ratio was 1.565 with a 95% percentile bootstrap interval of 1.508 to 1.620; BUTTERSAUCE was slower.",
+      "evidence": {
+        "kind": "measured",
+        "sample_count": {
+          "artifact": "worldstate-mixed-2026-12-17.json",
+          "pointer": "/study/run_count",
+          "operator": "equals",
+          "expected": 30
+        },
+        "artifacts": [
+          "worldstate-mixed-2026-12-17.json"
+        ],
+        "assertions": [
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/amanieu_seqlock_0_2/median_ratio",
+            "operator": "equals",
+            "expected": 1.5650262641029244
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/amanieu_seqlock_0_2/bootstrap_95_percentile_ratio_interval/0",
+            "operator": "equals",
+            "expected": 1.507532712507854
+          },
+          {
+            "artifact": "worldstate-mixed-2026-12-17.json",
+            "pointer": "/paired_comparisons/64/amanieu_seqlock_0_2/bootstrap_95_percentile_ratio_interval/1",
+            "operator": "equals",
+            "expected": 1.6200300300828954
+          }
+        ]
+      }
+    }
+  ]
+}

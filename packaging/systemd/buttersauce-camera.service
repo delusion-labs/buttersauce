@@ -1,0 +1,21 @@
+[Unit]
+Description=BUTTERSAUCE live MJPEG camera & motion stream (:8765)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/buttersauce
+Environment=RUST_LOG=info
+Environment=BUTTERSAUCE_ROOT=%h/.local/share/buttersauce
+Environment=BUTTERSAUCE_CAMERA_BIND=127.0.0.1:8765
+Environment=BUTTERSAUCE_LOOK_DEVICE=/dev/video0
+Environment=BUTTERSAUCE_CAMERA_SIZE=1280x720
+Environment=BUTTERSAUCE_CAMERA_FPS=24
+EnvironmentFile=-%h/.config/buttersauce/env
+ExecStart=%h/.local/share/buttersauce/bin/buttersauce-camera
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+

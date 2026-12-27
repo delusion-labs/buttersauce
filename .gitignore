@@ -1,0 +1,65 @@
+/target/
+**/*.rs.bk
+.idea/
+.vscode/
+run/*.sock
+*.log
+.env
+.env.*
+/data/memory/*.sqlite*
+/run/*.sock
+/target/
+
+# Tauri deck (absorbed)
+deck/node_modules/
+deck/dist/
+deck/src-tauri/target/
+
+/data/location/last_fix.json
+/data/life/*.sqlite*
+/data/life_ops.sqlite*
+/data/graph/*.sqlite*
+data/tts-cache/
+models/piper/
+
+# runtime probes / live status (sock already ignored)
+/run/
+/run/*
+!/run/.gitkeep
+
+# Runtime state — never commit databases, WAL files, or biometric/voice state.
+/data/*.db
+/data/*.db-*
+/data/*.sqlite
+/data/*.sqlite-*
+/data/last_speaker_emb.json
+/data/profile.json
+/data/voiceprints.json
+/data/voice_fx.state
+/data/session.json
+/data/agenda.json
+/data/manuals/
+/target-missions/
+/eval/benchmarks/
+/eval/commands/
+/eval/operator_recordings/
+/eval/round*-runs/
+/answer.txt
+/mission.txt
+/step5_report.txt
+/Cargo.toml.summary.md
+/deck/circuit_breaker_procedure.txt
+/dist/
+/models/whisper/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Large model weights are provisioned locally, not committed (GitHub rejects >100 MB).
+/models/speaker_ecapa.onnx
+
+# Symlink/dir coverage (no trailing slash — git treats symlinks as files)
+deck/node_modules
+models/whisper
+review/

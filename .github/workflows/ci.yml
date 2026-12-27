@@ -1,0 +1,85 @@
+name: Linux CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-workspace:
+    name: Rust Workspace, Clippy, Tests & Loom
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bubblewrap ripgrep poppler-utils pkg-config libdbus-1-dev libasound2-dev libsqlite3-dev \
+            libx11-dev libxtst-dev libxrandr-dev libxi-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Verify pinned sqlite-vec v0.1.9 SHA-256
+        run: ./scripts/verify-vec0.sh
+      - name: Offline truth & hygiene gate
+        run: BUTTERSAUCE_VERIFY_OFFLINE=1 BUTTERSAUCE_SKIP_DECK_CLIPPY=1 ./scripts/verify-truth.sh
+      - name: Clippy (workspace, -D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit & integration tests (workspace)
+        run: cargo test --workspace
+      - name: Loom concurrency proofs
+        run: |
+          cargo test -p buttersauce-worldstate --test loom --features loom
+          cargo test -p buttersauce-hive --test seqlock_loom --features loom
+      - name: Standalone crate checks
+        run: |
+          cargo test --manifest-path crates/buttersauce-worldstate/Cargo.toml
+          cargo test --manifest-path crates/reliability-eval/Cargo.toml
+
+  deck-frontend-and-tauri:
+    name: Deck Frontend (Vitest + Vite) & Tauri Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: deck/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: deck/src-tauri -> deck/src-tauri/target
+      - name: Install GTK3 / WebKitGTK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev pkg-config build-essential
+      - name: Frontend install, build & Vitest
+        working-directory: deck
+        run: |
+          npm ci
+          npm run build
+          npm test
+      - name: Tauri Clippy & Tests
+        run: |
+          cargo clippy --manifest-path deck/src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path deck/src-tauri/Cargo.toml
+
+  cargo-deny:
+    name: Dependency Advisories & Licenses (cargo-deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check

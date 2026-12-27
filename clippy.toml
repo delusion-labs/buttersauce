@@ -1,0 +1,6 @@
+# Anti-theater: process spawn only through bwrap sandbox.
+# sandbox.rs is the sole allowed #[expect(clippy::disallowed_methods)] site.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "spawn only via buttersauce_hive::sandbox (bwrap); no raw Command::new" },
+    { path = "tokio::process::Command::new", reason = "spawn only via buttersauce_hive::sandbox (bwrap); no raw Command::new", allow-invalid = true },
+]

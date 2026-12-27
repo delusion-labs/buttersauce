@@ -1,0 +1,52 @@
+# cargo-deny policy. Run locally with `cargo deny check`; CI runs the same file.
+# Reference: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+version = 2
+yanked = "deny"
+# No blanket ignores. Every entry added here needs the advisory id, a reason,
+# and a removal condition in a comment.
+ignore = [
+    # git2 0.21.0 (latest on crates.io, default-features = false, local repo only):
+    # RUSTSEC-2026-0706 unsoundness in upstream git2 API. Remove once a patched
+    # git2 release ships or once local status/worktree queries migrate to gix.
+    "RUSTSEC-2026-0706",
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "MPL-2.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0", # webpki-roots
+]
+
+# Workspace crates are `UNLICENSED` (not an SPDX identifier) and unpublished.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

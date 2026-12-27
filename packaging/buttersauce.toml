@@ -1,0 +1,65 @@
+# BUTTERSAUCE packaged configuration — portable XDG/relative paths
+# Overrides: BUTTERSAUCE_ROOT, BUTTERSAUCE_CONFIG, ~/.config/buttersauce/env
+
+[sock]
+path = "run/buttersauce.sock"
+sse_bind = "127.0.0.1:7855"
+
+[paths]
+repo = "."
+# agy_bin = "" # Optional external CLI binary path
+memory_db = "data/buttersauce_semantic.db"
+vec_so = "vendor/vec0.so"
+worktree_root = "/tmp"
+watch = ["."]
+
+[llm]
+ollama_base = "http://127.0.0.1:11434"
+fast_model = "llama3.2:latest"
+fast_voice_model = "llama3.2:latest"
+critic_model = "qwen2.5:14b"
+embed_model = "nomic-embed-text"
+embed_dims = 768
+local_cold_budget_ms = 600
+spoken_max_tokens = 160
+chat_max_tokens = 1024
+
+[voice]
+ttfa_target_ms = 350
+barge_abort_ms = 50
+vad_threshold = 0.45
+audio_device = "default"
+sentence_min_chars = 24
+
+[gpu]
+util_thresh = 45
+vram_free_min_mb = 1536
+poll_secs = 2
+evict_models = ["qwen2.5:14b", "nomic-embed-text", "hermes3:latest", "deepseek-coder:6.7b"]
+
+[planner]
+max_retries = 3
+max_parallel = 2
+verify_cmd = "cargo check --quiet"
+
+[workers]
+max_concurrent = 2
+timeout_secs = 120
+
+[omniscience]
+clipboard_poll_secs = 2
+mesh_rescan_secs = 120
+mqtt_broker = "127.0.0.1"
+mqtt_port = 1883
+
+[ui]
+# "core" shows Assistant, Missions, Code Diff, Activity, Memory, Research, Studio, and Vision.
+# "full" also enables optional modules (Sky Hub, Geo Map, Life Ops, Lab Bench).
+profile = "core"
+modules = []
+
+[life]
+obd_port = "run/elm327"
+mqtt_up = "bin/buttersauce-mqtt-up.sh"
+smartctl = "bin/buttersauce-smartctl"
+

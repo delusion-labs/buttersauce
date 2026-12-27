@@ -1,0 +1,19 @@
+[Unit]
+Description=BUTTERSAUCE native Rust iPhone GPS HTTPS relay (:7856 -> hive /location)
+After=network.target buttersauce-hive.service
+
+[Service]
+Type=simple
+Environment=BUTTERSAUCE_PHONE_BIND=0.0.0.0:7856
+Environment=BUTTERSAUCE_PHONE_HIVE=http://127.0.0.1:7855/location
+Environment=BUTTERSAUCE_PHONE_CERT=%h/.config/buttersauce/phone-tls/buttersauce-phone.crt
+Environment=BUTTERSAUCE_PHONE_KEY=%h/.config/buttersauce/phone-tls/buttersauce-phone.key
+EnvironmentFile=-%h/.config/buttersauce/env
+EnvironmentFile=-%h/.config/buttersauce/buttersauce.env
+ExecStart=%h/.local/share/buttersauce/bin/buttersauce-phone
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Buttersauce
+Comment=Sovereign Local AI Entity & Glass HUD
+Exec=env BUTTERSAUCE_ROOT=%h/.local/share/buttersauce %h/.local/share/buttersauce/bin/buttersauce-deck
+Terminal=false
+Categories=Utility;Development;
+StartupNotify=true
+

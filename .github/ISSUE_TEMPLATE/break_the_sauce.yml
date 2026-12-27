@@ -1,0 +1,22 @@
+name: Break the Sauce (Containment / Security Report)
+description: Report a non-sensitive sandbox bypass, traversal, or containment test case (for sensitive zero-days, use GitHub Private Vulnerability Reporting instead)
+labels: ["security", "break-the-sauce"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Sensitive security vulnerability?** Please use GitHub's **Private Vulnerability Reporting** under the **Security** tab instead of opening a public issue.
+  - type: textarea
+    id: vector
+    attributes:
+      label: Attack vector & reproduction command
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Observed vs expected fail-closed behavior
+    validations:
+      required: true
+

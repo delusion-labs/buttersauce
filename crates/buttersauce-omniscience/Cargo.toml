@@ -1,0 +1,49 @@
+[package]
+name = "buttersauce-omniscience"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Temporal graph, codebase twin, sensory ingest, LAN mesh"
+
+[features]
+default = []
+bench-tools = []
+
+[[bin]]
+name = "buttersauce-memory-pilot"
+path = "src/bin/buttersauce-memory-pilot.rs"
+required-features = ["bench-tools"]
+
+[dependencies]
+buttersauce-sandbox = { workspace = true }
+buttersauce-events = { workspace = true }
+buttersauce-blackboard = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+jiff = { workspace = true }
+walkdir = { workspace = true }
+regex = { workspace = true }
+uuid = { workspace = true }
+directories = { workspace = true }
+arboard = "3"
+tree-sitter = "0.24"
+tree-sitter-rust = "0.23"
+image = { version = "0.23", default-features = false, features = ["png"] }
+streaming-iterator = "0.1"
+pnet_datalink = "0.35"
+rumqttc = { version = "0.24", default-features = false }
+btleplug = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+[package.metadata.cargo-machete]
+ignored = ["regex"]
+
+[lints]
+workspace = true

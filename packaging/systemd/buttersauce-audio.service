@@ -1,0 +1,26 @@
+[Unit]
+Description=BUTTERSAUCE native Rust audio floor (PipeWire + Silero VAD + ECAPA-TDNN ONNX + TTS)
+After=buttersauce-hive.service pipewire.service pipewire-pulse.service
+PartOf=buttersauce-hive.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/buttersauce
+Environment=RUST_LOG=info
+Environment=BUTTERSAUCE_ROOT=%h/.local/share/buttersauce
+Environment=BUTTERSAUCE_SOCK=%h/.local/share/buttersauce/run/buttersauce.sock
+Environment=BUTTERSAUCE_VAD=silero
+Environment=BUTTERSAUCE_STT=whisper
+Environment=BUTTERSAUCE_TTS=piper
+Environment=BUTTERSAUCE_TTS_FALLBACK=1
+Environment=BUTTERSAUCE_ECHO_TAIL_MS=250
+Environment=LD_LIBRARY_PATH=/usr/local/cuda/lib64:%h/.local/lib/piper
+Environment=PATH=%h/.local/share/buttersauce/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/buttersauce/env
+ExecStart=%h/.local/share/buttersauce/bin/buttersauce-audio --sock %h/.local/share/buttersauce/run/buttersauce.sock
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+

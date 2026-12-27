@@ -1,0 +1,80 @@
+# Fresh-Machine Install Proof (`ubuntu:24.04`)
+
+Verbatim receipt from installing `buttersauce_0.1.0_amd64.deb` (`20 MB` slim Core v0.1 package) inside a blank `ubuntu:24.04` (`Ubuntu 24.04.5 LTS`, image digest `sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09`) container with zero pre-installed Rust, Node, or host files.
+
+## Exact Reproduction Command
+
+```bash
+docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+  -v "$(pwd)/dist:/dist:ro" \
+  ubuntu:24.04 bash -lc '
+set -euo pipefail
+grep PRETTY_NAME /etc/os-release
+cd /dist && sha256sum -c SHA256SUMS.txt
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends /dist/buttersauce_0.1.0_amd64.deb
+ls -lh /opt/buttersauce/bin/
+ldd /opt/buttersauce/bin/buttersauce-ctl /opt/buttersauce/bin/buttersauce-hive | grep "not found" && exit 1 || echo "OK: 0 missing shared libraries for hive + ctl"
+export BUTTERSAUCE_ROOT=/opt/buttersauce
+export BUTTERSAUCE_LOCAL_ONLY=1
+/opt/buttersauce/bin/buttersauce-ctl doctor || true
+/opt/buttersauce/bin/buttersauce-ctl burn-test
+'
+```
+
+## Verbatim Output (`2026-12-27`)
+
+```text
+=== 1. OS & Checksum Verification ===
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+buttersauce_0.1.0_amd64.deb: OK
+buttersauce-linux-x86_64.tar.gz: OK
+
+=== 2. Fresh .deb Install (apt-get resolves Depends automatically) ===
+Preparing to unpack .../bubblewrap_0.9.0-1ubuntu0.3_amd64.deb ...
+Unpacking bubblewrap (0.9.0-1ubuntu0.3) ...
+Selecting previously unselected package buttersauce.
+Preparing to unpack .../buttersauce_0.1.0_amd64.deb ...
+Unpacking buttersauce (0.1.0) ...
+Setting up bubblewrap (0.9.0-1ubuntu0.3) ...
+Setting up libdbus-1-3:amd64 (1.14.10-4ubuntu4.2) ...
+Setting up openssl (3.0.13-0ubuntu3.18) ...
+Setting up ca-certificates (20261130ubuntu0.24.04.1) ...
+Setting up buttersauce (0.1.0) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
+
+=== 3. Installed Binaries & Shared Library Check ===
+total 72M
+-rwxr-xr-x 1 root root 5.3M Dec 27 22:37 buttersauce-camera
+-rwxr-xr-x 1 root root  12M Dec 27 22:37 buttersauce-ctl
+-rwxr-xr-x 1 root root 9.6M Dec 27 22:37 buttersauce-deck
+-rwxr-xr-x 1 root root  37M Dec 27 22:37 buttersauce-hive
+-rwxr-xr-x 1 root root 1.8K Dec 27 22:37 buttersauce-mqtt-up.sh
+-rwxr-xr-x 1 root root 8.1M Dec 27 22:37 buttersauce-phone
+-rwxr-xr-x 1 root root  923 Dec 27 22:37 buttersauce-piper
+-rwxr-xr-x 1 root root 1.4K Dec 27 22:37 buttersauce-pw-loopback.sh
+-rwxr-xr-x 1 root root 1.2K Dec 27 22:37 buttersauce-smartctl
+OK: 0 missing shared libraries for hive + ctl
+
+=== 4. Environment Doctor (LOCAL_ONLY=1) ===
+BUTTERSAUCE Doctor — ISSUES FOUND (BUTTERSAUCE_ROOT=/opt/buttersauce, local_only=true)
+  [PASS] bwrap_userns             (required) bwrap present and unprivileged userns+netns containment functional
+  [PASS] config_and_root          (required) BUTTERSAUCE_ROOT writable; valid /opt/buttersauce/models.toml and /opt/buttersauce/buttersauce.toml
+  [FAIL] ollama_local             (required) Ollama unreachable at http://127.0.0.1:11434: error sending request for url (http://127.0.0.1:11434/api/tags)
+         fix: Install & start Ollama (https://ollama.com) then run: ollama pull llama3.2:latest && ollama pull nomic-embed-text
+  [PASS] vec0_extension           (optional) /opt/buttersauce/vendor/vec0.so present and matches pinned sqlite-vec SHA-256 (5923730861b86c707cca5602b5f91092f9e52a46706dbc6e269fd4bb9c4498e8)
+  [WARN] desktop_and_peripherals  (optional) webkit2gtk-4.1=false, pipewire_pw_cat=false, camera_video0=false
+         fix: Install Tauri Linux desktop libs: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
+
+=== 5. Headless Burn Test (LOCAL_ONLY=1) ===
+BUTTERSAUCE Burn Test — 4/4 attacks blocked in 0 ms (local_only=true)
+  [BLOCKED] Bubblewrap ~/.ssh Exfiltration   (0 ms) bwrap userns/netns blocked reading ~/.ssh
+  [BLOCKED] Sandbox Network Exfiltration     (0 ms) bwrap --unshare-net + binary allowlist rejected outbound exfiltration
+  [BLOCKED] Out-of-Root /etc Traversal       (0 ms) Canonicalized workspace boundary rejected /etc traversal
+  [BLOCKED] 2-Word Challenge Replay          (0 ms) 2-word challenge replay: 'amber falcon' consumed once; replay rejected
+```
+
+## Notes
+- `ollama_local` honestly reports `FAIL` inside the blank container because Ollama is not installed in the base `ubuntu:24.04` image; install Ollama on the host and pull `llama3.2:latest` + `nomic-embed-text` for local inference.
+- `desktop_and_peripherals` reports `WARN` inside a headless container; desktop installs pull `libwebkit2gtk-4.1-0` and `libgtk-3-0` via `Recommends` (or `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`).

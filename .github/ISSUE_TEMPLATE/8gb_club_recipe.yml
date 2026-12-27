@@ -1,0 +1,26 @@
+name: 8 GB Club Recipe
+description: Share a verified local GPU + Ollama quant + tok/s benchmark
+labels: ["benchmarks", "8gb-club"]
+body:
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU & VRAM
+      placeholder: "e.g. RTX 3060 12 GB / RTX 4060 8 GB / RX 6700 XT 12 GB"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model, Quant & KV Cache
+      placeholder: "e.g. qwen2.5:7b-instruct-q4_K_M + OLLAMA_KV_CACHE_TYPE=q8_0"
+    validations:
+      required: true
+  - type: textarea
+    id: receipts
+    attributes:
+      label: Measured `tok/s`, VRAM, and `ollama ps` / `nvidia-smi` output
+      render: text
+    validations:
+      required: true
+

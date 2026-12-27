@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "run_id": "quickstart-demo",
+  "source_revision": null,
+  "artifacts": [
+    {
+      "path": "round.json",
+      "sha256": "2f741f59e16957b1d729fce7e6758e65ab58eaa8c23b2f1baf6639b579aecd71"
+    }
+  ],
+  "claims": [
+    {
+      "id": "demo-outcome",
+      "statement": "The example scenario produced a passing result.",
+      "evidence": {
+        "kind": "measured",
+        "sample_count": {
+          "artifact": "round.json",
+          "pointer": "/sample_count",
+          "operator": "equals",
+          "expected": 12
+        },
+        "artifacts": ["round.json"],
+        "assertions": [
+          {
+            "artifact": "round.json",
+            "pointer": "/result",
+            "operator": "equals",
+            "expected": "pass"
+          }
+        ]
+      }
+    }
+  ]
+}
