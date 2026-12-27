@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Exclusive live-session runner for BUTTERSAUCE service restarts and live proofs.
+# Acquires /tmp/buttersauce-live.lock with an owner token. Never steals a foreign lock.
+# Raw `systemctl restart` / `rmdir /tmp/buttersauce-live.lock` outside this tool is forbidden.
+set -euo pipefail
+
+LOCK_DIR="${BUTTERSAUCE_LIVE_LOCK:-/tmp/buttersauce-live.lock}"
+OWNER_FILE="${LOCK_DIR}/owner"
+LOG_FILE="${BUTTERSAUCE_LIVE_LOG:-${HOME}/.local/state/buttersauce/buttersauce-live.log}"
+SESSION_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+STARTED_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+COMMAND_LINE="$*"
+EXIT_CODE=0
+HOLDING_LOCK=0
+
+usage() {
+  cat <<'EOF'
+Usage: buttersauce-live [--restart UNIT...] -- COMMAND [ARGS...]
+
+  Acquires /tmp/buttersauce-live.lock, optionally restarts listed systemd --user units,
+  runs COMMAND, logs start/end/exit, releases only a lock this process owns.
+
+  Env:
+    BUTTERSAUCE_LIVE_LOCK   lock directory (default /tmp/buttersauce-live.lock)
+    BUTTERSAUCE_LIVE_LOG    append-only log (default ~/.local/state/buttersauce/buttersauce-live.log)
+EOF
+}
+
+log_line() {
+  mkdir -p "$(dirname "$LOG_FILE")"
+  # append-only; never truncate
+  printf '%s\n' "$*" >>"$LOG_FILE"
+}
+
+report_stale_or_held() {
+  local why="$1"
+  echo "buttersauce-live: $why" >&2
+  if [[ -f "$OWNER_FILE" ]]; then
+    echo "buttersauce-live: existing owner token:" >&2
+    cat "$OWNER_FILE" >&2 || true
+  elif [[ -d "$LOCK_DIR" ]]; then
+    echo "buttersauce-live: lock dir present without owner file — report to operator" >&2
+    ls -la "$LOCK_DIR" >&2 || true
+  fi
+  echo "buttersauce-live: do not remove a lock you do not own" >&2
+  exit 75
+}
+
+acquire_lock() {
+  if mkdir "$LOCK_DIR" 2>/dev/null; then
+    cat >"$OWNER_FILE" <<EOF
+pid=$$
+session=$SESSION_ID
+time_utc=$STARTED_UTC
+command=$COMMAND_LINE
+EOF
+    HOLDING_LOCK=1
+    return 0
+  fi
+  if [[ -d "$LOCK_DIR" ]]; then
+    if [[ -f "$OWNER_FILE" ]]; then
+      local foreign_pid
+      foreign_pid=$(awk -F= '/^pid=/{print $2; exit}' "$OWNER_FILE" 2>/dev/null || true)
+      if [[ -n "${foreign_pid:-}" ]] && kill -0 "$foreign_pid" 2>/dev/null; then
+        report_stale_or_held "lock held by live pid $foreign_pid"
+      fi
+      report_stale_or_held "stale or foreign lock present — report to operator"
+    fi
+    report_stale_or_held "lock directory exists without readable owner — report to operator"
+  fi
+  report_stale_or_held "failed to create lock directory"
+}
+
+release_lock() {
+  if [[ "$HOLDING_LOCK" -ne 1 ]]; then
+    return 0
+  fi
+  if [[ ! -f "$OWNER_FILE" ]]; then
+    echo "buttersauce-live: owner file missing at release; leaving lock for operator" >&2
+    HOLDING_LOCK=0
+    return 0
+  fi
+  local token_session
+  token_session=$(awk -F= '/^session=/{print $2; exit}' "$OWNER_FILE" 2>/dev/null || true)
+  if [[ "$token_session" != "$SESSION_ID" ]]; then
+    echo "buttersauce-live: owner token mismatch; not removing foreign lock" >&2
+    HOLDING_LOCK=0
+    return 0
+  fi
+  rm -f "$OWNER_FILE"
+  rmdir "$LOCK_DIR" 2>/dev/null || true
+  HOLDING_LOCK=0
+}
+
+on_exit() {
+  local code=$?
+  EXIT_CODE=$code
+  local ended
+  ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  log_line "end session=$SESSION_ID time_utc=$ended exit=$EXIT_CODE command=$COMMAND_LINE"
+  release_lock
+  exit "$EXIT_CODE"
+}
+
+RESTARTS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --restart)
+      shift
+      while [[ $# -gt 0 && "$1" != --* && "$1" != "--" ]]; do
+        RESTARTS+=("$1")
+        shift
+      done
+      ;;
+    --)
+      shift
+      break
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -eq 0 ]]; then
+  usage >&2
+  exit 2
+fi
+
+COMMAND_LINE="$*"
+trap on_exit EXIT
+acquire_lock
+log_line "start session=$SESSION_ID time_utc=$STARTED_UTC pid=$$ command=$COMMAND_LINE"
+
+for unit in "${RESTARTS[@]+"${RESTARTS[@]}"}"; do
+  log_line "restart session=$SESSION_ID unit=$unit"
+  systemctl --user restart "$unit"
+done
+
+set +e
+"$@"
+EXIT_CODE=$?
+set -e
+exit "$EXIT_CODE"

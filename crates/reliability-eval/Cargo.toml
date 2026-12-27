@@ -1,0 +1,25 @@
+[package]
+name = "reliability-eval"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Frederico Fernando Murino Nogueira"]
+publish = false
+description = "Reproducible scenario replay and evidence-manifest verification"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[lints.rust]
+dead_code = "deny"
+unused_imports = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+todo = "deny"
+unimplemented = "deny"
+disallowed_methods = "deny"

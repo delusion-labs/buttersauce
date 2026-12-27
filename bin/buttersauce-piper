@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${HOME}/.local/lib/piper"
+export LD_LIBRARY_PATH="${ROOT}:${LD_LIBRARY_PATH:-}"
+ESPEAK_DATA="${BUTTERSAUCE_PIPER_ESPEAK_DATA:-$ROOT/espeak-ng-data}"
+HAS_MODEL=0
+HAS_ESPEAK=0
+for arg in "$@"; do
+  if [[ "$arg" == "--model" || "$arg" == "-m" ]]; then HAS_MODEL=1; fi
+  if [[ "$arg" == "--espeak_data" ]]; then HAS_ESPEAK=1; fi
+done
+EXTRA=()
+if [[ "$HAS_MODEL" -eq 0 ]]; then
+  if [[ -n "${BUTTERSAUCE_PIPER_MODEL:-}" ]]; then
+    MODEL="$BUTTERSAUCE_PIPER_MODEL"
+  elif [[ -f "$SCRIPT_DIR/../models/piper/en_GB-alan-medium.onnx" ]]; then
+    MODEL="$SCRIPT_DIR/../models/piper/en_GB-alan-medium.onnx"
+  else
+    MODEL="$HOME/buttersauce/models/piper/en_GB-alan-medium.onnx"
+  fi
+  EXTRA+=(--model "$MODEL")
+fi
+if [[ "$HAS_ESPEAK" -eq 0 ]]; then
+  EXTRA+=(--espeak_data "$ESPEAK_DATA")
+fi
+exec "$HOME/.local/bin/piper" "${EXTRA[@]}" "$@"

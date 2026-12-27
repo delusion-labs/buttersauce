@@ -1,0 +1,51 @@
+name: Set up Rust
+description: Install the pinned Rust toolchain, optional apt packages, and a build cache.
+
+inputs:
+  toolchain:
+    description: Rust toolchain version (for example 1.93.0).
+    required: true
+  components:
+    description: Space-separated rustup components (for example "clippy rustfmt").
+    default: ""
+  apt-packages:
+    description: Space-separated apt packages to install before building.
+    default: ""
+  cache-workspaces:
+    description: Workspace-to-target mappings passed to Swatinem/rust-cache.
+    default: ". -> target"
+  cache-key:
+    description: Extra cache key so jobs with different feature sets do not collide.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install apt packages
+      if: inputs.apt-packages != ''
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.apt-packages }}
+      run: |
+        sudo apt-get update -qq
+        # shellcheck disable=SC2086
+        sudo apt-get install -y --no-install-recommends $PACKAGES
+
+    - name: Install Rust toolchain
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        args=()
+        for c in $COMPONENTS; do args+=(--component "$c"); done
+        rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update "${args[@]}"
+        rustup default "$TOOLCHAIN"
+        rustc --version --verbose
+
+    - name: Cache build artifacts
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.cache-workspaces }}
+        key: ${{ inputs.cache-key }}
+

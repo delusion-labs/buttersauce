@@ -1,0 +1,25 @@
+[Unit]
+Description=BUTTERSAUCE Glass Command Deck HUD
+After=buttersauce-hive.service graphical-session.target
+Wants=buttersauce-hive.service graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/buttersauce
+Environment=BUTTERSAUCE_ROOT=%h/.local/share/buttersauce
+Environment=BUTTERSAUCE_SOCK=%h/.local/share/buttersauce/run/buttersauce.sock
+Environment=BUTTERSAUCE_HUD_REQUIRE_INTENT=1
+Environment=PATH=%h/.local/share/buttersauce/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/buttersauce/env
+ExecStart=%h/.local/share/buttersauce/bin/buttersauce-deck
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=60
+StartLimitBurst=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+PassEnvironment=DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
+
+[Install]
+WantedBy=default.target
+

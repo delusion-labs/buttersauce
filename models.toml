@@ -1,0 +1,313 @@
+# BUTTERSAUCE Phase H Role-to-Model Binding & Orchestrator Config (Zero-Code Model/Family Swapping)
+# Benchmarked across Groq, NVIDIA NIM, OpenRouter, Gemini, and Ollama.
+
+[thresholds]
+fast_path_max_chars = 96
+max_turn_cost_usd = 0.05
+max_nodes_per_dag = 10
+max_dag_depth = 4
+min_eval_cases_for_ci = 50
+eval_runs_per_case = 3
+eval_temperature = 0.0
+eval_seed = 42
+# WorldState concurrency bounds
+max_parallel_cloud = 4
+max_parallel_local = 2
+vram_headroom_for_local_mb = 4096
+psi_mem_defer_pct = 25.0
+
+[roles]
+planner = "nvidia-super-vl"
+worker_fast = "groq-oss-20b"
+worker_alt = "nvidia-lightning"
+worker_strong = "nvidia-super-vl"
+critic = "gemini-flash"
+executor = "nvidia-lightning"
+
+[[models]]
+id = "groq-oss-20b"
+provider = "groq-gpt-oss-20b"
+model = "openai/gpt-oss-20b"
+family = "gpt-oss"
+tier = "fast_voice"
+priority = 4
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 6000
+max_tokens = 512
+cost_per_1m_in_usd = 0.075
+cost_per_1m_out_usd = 0.30
+
+[[models]]
+id = "groq-oss-120b"
+provider = "groq-gpt-oss-120b"
+model = "openai/gpt-oss-120b"
+family = "gpt-oss"
+tier = "fast_voice"
+priority = 2
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 8000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.15
+cost_per_1m_out_usd = 0.60
+
+[[models]]
+id = "groq-deep"
+provider = "groq-deep"
+model = "openai/gpt-oss-120b"
+family = "gpt-oss"
+tier = "deep_reasoning"
+priority = 3
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 10000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.15
+cost_per_1m_out_usd = 0.60
+
+[[models]]
+id = "nvidia-lightning"
+provider = "nvidia-nemotron-lightning"
+model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+family = "nemotron"
+tier = "fast_voice"
+priority = 1
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 8000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "nvidia-fast"
+provider = "nvidia-nemotron-fast"
+model = "nvidia/nemotron-3.5-bolt-e4b"
+family = "nemotron"
+tier = "fast_voice"
+priority = 3
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 8000
+max_tokens = 512
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "nvidia-super-vl"
+provider = "nvidia-nemotron-super-vl"
+model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+family = "nemotron"
+tier = "deep_reasoning"
+priority = 1
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 4096
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "nvidia-ultra"
+provider = "nvidia-nemotron-ultra"
+model = "nvidia/nemotron-3-ultra-550b-a55b"
+family = "nemotron"
+tier = "deep_reasoning"
+priority = 8
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "nvidia-deep"
+provider = "nvidia-nemotron-deep"
+model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+family = "nemotron"
+tier = "deep_reasoning"
+priority = 5
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 10000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "nvidia-vision"
+provider = "nvidia-nemotron-vision"
+model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+family = "nemotron"
+tier = "vision"
+priority = 1
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "or-vision"
+provider = "openrouter-vision"
+model = "nvidia/nemotron-3.5-super-vl:free"
+family = "nemotron"
+tier = "vision"
+priority = 3
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "gemini-flash"
+provider = "gemini-flash"
+model = "gemini-3-flash-preview"
+family = "gemini"
+tier = "fast_voice"
+priority = 6
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 10000
+max_tokens = 4096
+cost_per_1m_in_usd = 0.15
+cost_per_1m_out_usd = 0.60
+
+[[models]]
+id = "gemini-deep"
+provider = "gemini-deep"
+model = "gemini-3-flash-preview"
+family = "gemini"
+tier = "deep_reasoning"
+priority = 4
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 4096
+cost_per_1m_in_usd = 0.15
+cost_per_1m_out_usd = 0.60
+
+[[models]]
+id = "gemini-vision"
+provider = "gemini-vision"
+model = "gemini-3-flash-preview"
+family = "gemini"
+tier = "vision"
+priority = 2
+local_gpu = false
+vram_bytes = 0
+timeout_ms = 12000
+max_tokens = 4096
+cost_per_1m_in_usd = 0.15
+cost_per_1m_out_usd = 0.60
+
+[[models]]
+id = "ollama-fast"
+provider = "ollama-fast"
+model = "llama3.2:latest"
+family = "llama"
+tier = "fast_voice"
+priority = 8
+local_gpu = true
+supports_tools = true
+vram_bytes = 2147483648
+timeout_ms = 20000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-deep-local"
+provider = "ollama-deep-local"
+model = "llama3.2:latest"
+family = "llama"
+tier = "deep_reasoning"
+priority = 6
+local_gpu = true
+supports_tools = true
+vram_bytes = 2147483648
+timeout_ms = 25000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-qwen14b"
+provider = "ollama-qwen14b"
+model = "qwen2.5:14b"
+family = "qwen"
+tier = "deep_reasoning"
+priority = 2
+local_gpu = true
+supports_tools = true
+vram_bytes = 9663676416
+timeout_ms = 45000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-hermes3"
+provider = "ollama-hermes3"
+model = "hermes3:latest"
+family = "llama"
+tier = "fast_voice"
+priority = 4
+local_gpu = true
+# Ollama hermes3:latest template drops .System when .Tools is non-empty and returns empty OpenAI tool responses.
+supports_tools = false
+vram_bytes = 5046586572
+timeout_ms = 25000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-coder"
+provider = "ollama-coder"
+model = "deepseek-coder:6.7b"
+family = "deepseek"
+tier = "deep_reasoning"
+priority = 99
+local_gpu = true
+supports_tools = false
+vram_bytes = 4100000000
+timeout_ms = 30000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-vision"
+provider = "ollama-vision"
+model = "qwen2.5vl:3b"
+family = "qwen-vl"
+tier = "vision"
+priority = 4
+local_gpu = true
+vram_bytes = 3435973836
+timeout_ms = 30000
+max_tokens = 1024
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+
+[[models]]
+id = "ollama-embed"
+provider = "ollama-embed"
+model = "nomic-embed-text"
+family = "nomic"
+tier = "embedding"
+priority = 1
+local_gpu = true
+supports_tools = false
+vram_bytes = 536870912
+timeout_ms = 5000
+max_tokens = 512
+cost_per_1m_in_usd = 0.0
+cost_per_1m_out_usd = 0.0
+

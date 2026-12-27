@@ -1,0 +1,29 @@
+[package]
+name = "buttersauce-blackboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Unix-socket NDJSON blackboard for BUTTERSAUCE"
+
+[dependencies]
+buttersauce-events = { workspace = true }
+jiff = { workspace = true }
+directories = { workspace = true }
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "signal"] }
+
+[package.metadata.cargo-machete]
+ignored = ["serde"]
+
+[lints]
+workspace = true
