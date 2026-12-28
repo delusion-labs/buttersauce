@@ -11,5 +11,8 @@ description = "Sole process-spawn gate — typed argv allowlist (no bash -lc)"
 tokio = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

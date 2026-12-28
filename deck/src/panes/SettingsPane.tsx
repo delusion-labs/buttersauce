@@ -220,7 +220,11 @@ export function SettingsPane({
     messages?: Array<{ topic: string; payload: string }>;
   } | null>(null);
   const [vaultBroker, setVaultBroker] = useState<{
+    ok?: boolean;
     installed?: boolean;
+    packaged_mode?: boolean;
+    pinned_vault_commit?: string;
+    pinned_commit_runtime_checked?: boolean;
     daemon?: string;
     status?: string;
     version?: string;
@@ -254,7 +258,12 @@ export function SettingsPane({
           invoke<Record<string, unknown>>("hive_domotics_config_get").catch(() => null),
           invoke<{ ports?: string[] }>("lab_list_ports").catch(() => ({ ports: [] })),
           invoke<Record<string, unknown>>("audio_devices").catch(() => null),
-          invoke<Record<string, unknown>>("hive_settings_vault_broker_get").catch(() => null),
+          invoke<Record<string, unknown>>("hive_settings_vault_broker_get").catch((err) => ({
+            ok: false,
+            installed: false,
+            status: "error",
+            detail: `Vault broker status request failed: ${String(err)}`,
+          })),
         ]);
 
       if (brokerRes) {
@@ -1210,18 +1219,26 @@ export function SettingsPane({
                   <span
                     className={`settings-status-pill ${
                       vaultBroker?.installed
-                        ? vaultBroker.unlocked
-                          ? "ok"
-                          : "warn"
-                        : "neutral"
+                        ? vaultBroker.ok === false
+                          ? "err"
+                          : vaultBroker.unlocked
+                            ? "ok"
+                            : "warn"
+                        : vaultBroker?.ok === false
+                          ? "err"
+                          : "neutral"
                     }`}
                     data-testid="settings-vault-broker-status"
                   >
                     {vaultBroker?.installed
-                      ? vaultBroker.unlocked
-                        ? `Unlocked · v${vaultBroker.version ?? "1.0"}`
-                        : `${vaultBroker.status ?? "Locked"} · v${vaultBroker.version ?? "1.0"}`
-                      : "Not Installed"}
+                      ? vaultBroker.ok === false
+                        ? `${vaultBroker.status ?? "Denied"}`
+                        : vaultBroker.unlocked
+                          ? `Unlocked · v${vaultBroker.version ?? "1.0"}`
+                          : `${vaultBroker.status ?? "Locked"} · v${vaultBroker.version ?? "1.0"}`
+                      : vaultBroker?.ok === false
+                        ? "Unavailable"
+                        : "Not Installed"}
                   </span>
                 </div>
 
@@ -1235,7 +1252,19 @@ export function SettingsPane({
                       </span>
                       <span>Audit rows: {vaultBroker.audit?.rows ?? 0}</span>
                       <span>Tier: {vaultBroker.license_tier ?? "Free"}</span>
+                      <span>
+                        Pin: {vaultBroker.pinned_vault_commit ?? "e0cd752"} (
+                        {vaultBroker.pinned_commit_runtime_checked ? "verified" : "documented"})
+                      </span>
                     </div>
+                    {vaultBroker.ok === false && vaultBroker.detail && (
+                      <div
+                        className="settings-inline-warn"
+                        data-testid="settings-vault-broker-error"
+                      >
+                        {vaultBroker.detail}
+                      </div>
+                    )}
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <button
                         type="button"
@@ -1261,7 +1290,14 @@ export function SettingsPane({
                         onClick={() => {
                           void invoke<Record<string, unknown>>("hive_settings_vault_broker_get")
                             .then((res) => setVaultBroker(res as typeof vaultBroker))
-                            .catch(() => null);
+                            .catch((err) =>
+                              setVaultBroker({
+                                ok: false,
+                                installed: true,
+                                status: "error",
+                                detail: `Refresh failed: ${String(err)}`,
+                              })
+                            );
                         }}
                       >
                         Refresh Broker

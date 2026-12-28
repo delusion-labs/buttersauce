@@ -278,6 +278,12 @@ pub async fn list_keys_masked() -> Value {
     })
 }
 
+/// Pinned `buttersauce-vault` commit for the IDE integration contract (`docs/AUTHZ_MODEL.md`).
+/// Note: `bsv status --json` currently reports semver (`"version": "1.0.0"`) without a git SHA,
+/// so this pin is documented/surfaced as metadata only (not runtime-checked against `bsv`).
+pub const PINNED_BSV_COMMIT: &str = "e0cd752";
+pub const PINNED_BSV_COMMIT_RUNTIME_CHECKED: bool = false;
+
 /// Parse read-only JSON output from `bsv status --json` (`buttersauce-vault` phantom-token broker).
 /// Extracts only non-secret operational posture; never returns credentials or raw tokens.
 pub fn parse_bsv_status_json(raw: &str) -> Result<Value, String> {
@@ -328,6 +334,9 @@ pub fn parse_bsv_status_json(raw: &str) -> Result<Value, String> {
         "daemon": daemon,
         "status": status,
         "version": version,
+        "pinned_vault_commit": PINNED_BSV_COMMIT,
+        "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
+        "packaged_mode": buttersauce_sandbox::is_bsv_packaged_mode(),
         "initialized": initialized,
         "unlocked": unlocked,
         "bubblewrap": {
@@ -345,15 +354,27 @@ pub fn parse_bsv_status_json(raw: &str) -> Result<Value, String> {
 
 /// Probe the companion `buttersauce-vault` (`bsv`) phantom-token broker strictly via `buttersauce-sandbox`.
 pub async fn probe_bsv_broker() -> Value {
+    let packaged = buttersauce_sandbox::is_bsv_packaged_mode();
     let resolved = match buttersauce_sandbox::resolve_allowed_bin("bsv") {
         Ok(p) => p,
-        Err(_) => {
+        Err(err) => {
             return json!({
-                "ok": true,
+                "ok": !packaged,
                 "installed": false,
+                "packaged_mode": packaged,
+                "pinned_vault_commit": PINNED_BSV_COMMIT,
+                "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
                 "status": "not_installed",
-                "detail": "Companion phantom-token broker (`bsv` / `buttersauce-vaultd`) is not installed.",
-                "fix": "Install buttersauce-vault (`bsv` + `buttersauce-vaultd`) for zero-secret phantom-token proxying and tripwire PID-tree kills.",
+                "detail": if packaged {
+                    format!("Packaged mode requires /usr/bin/bsv: {err}")
+                } else {
+                    "Companion phantom-token broker (`bsv` / `buttersauce-vaultd`) is not installed.".into()
+                },
+                "fix": if packaged {
+                    "Install the packaged `buttersauce-vault` binary at /usr/bin/bsv."
+                } else {
+                    "Install buttersauce-vault (`bsv` + `buttersauce-vaultd`) for zero-secret phantom-token proxying and tripwire PID-tree kills."
+                },
             });
         }
     };
@@ -368,21 +389,39 @@ pub async fn probe_bsv_broker() -> Value {
             Err(err) => json!({
                 "ok": false,
                 "installed": true,
+                "packaged_mode": packaged,
+                "pinned_vault_commit": PINNED_BSV_COMMIT,
+                "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
                 "binary_path": resolved.display().to_string(),
                 "status": "parse_error",
                 "detail": err,
             }),
         },
-        Ok(out) => json!({
-            "ok": false,
-            "installed": true,
-            "binary_path": resolved.display().to_string(),
-            "status": "unreachable",
-            "detail": out.stderr.trim().to_string(),
-        }),
+        Ok(out) => {
+            let reason = if !out.stderr.trim().is_empty() {
+                out.stderr.trim().to_string()
+            } else if !out.stdout.trim().is_empty() {
+                out.stdout.trim().to_string()
+            } else {
+                format!("bsv status exited with code {}", out.code)
+            };
+            json!({
+                "ok": false,
+                "installed": true,
+                "packaged_mode": packaged,
+                "pinned_vault_commit": PINNED_BSV_COMMIT,
+                "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
+                "binary_path": resolved.display().to_string(),
+                "status": "unreachable",
+                "detail": reason,
+            })
+        }
         Err(err) => json!({
             "ok": false,
             "installed": true,
+            "packaged_mode": packaged,
+            "pinned_vault_commit": PINNED_BSV_COMMIT,
+            "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
             "binary_path": resolved.display().to_string(),
             "status": "error",
             "detail": err,
@@ -391,35 +430,48 @@ pub async fn probe_bsv_broker() -> Value {
 }
 
 /// Execute `bsv drill` (offline phantom-token swap + tripwire kill drill) strictly via `buttersauce-sandbox`.
+/// All passphrase env vars are scrubbed and `/dev/tty` is detached via `setsid()` inside `buttersauce-sandbox`.
+/// Does NOT perform a racy status pre-check; packaged-mode refusal is enforced without prompting or unlocking.
 pub async fn run_bsv_drill() -> Value {
-    if buttersauce_sandbox::resolve_allowed_bin("bsv").is_err() {
+    let packaged = buttersauce_sandbox::is_bsv_packaged_mode();
+    if let Err(err) = buttersauce_sandbox::resolve_allowed_bin("bsv") {
         return json!({
             "ok": false,
             "installed": false,
-            "error": "buttersauce-vault (`bsv`) binary not installed",
+            "packaged_mode": packaged,
+            "pinned_vault_commit": PINNED_BSV_COMMIT,
+            "error": format!("buttersauce-vault (`bsv`) unavailable: {err}"),
         });
     }
     let started = std::time::Instant::now();
     match buttersauce_sandbox::run_async("bsv", &["drill"]).await {
         Ok(out) => {
             let elapsed_ms = started.elapsed().as_millis() as u64;
-            let combined = if out.stdout.trim().is_empty() {
-                out.stderr.trim().to_string()
-            } else {
-                out.stdout.trim().to_string()
+            let stdout_s = out.stdout.trim();
+            let stderr_s = out.stderr.trim();
+            let combined = match (stdout_s.is_empty(), stderr_s.is_empty()) {
+                (false, false) => format!("{stdout_s}\n{stderr_s}"),
+                (false, true) => stdout_s.to_string(),
+                (true, false) => stderr_s.to_string(),
+                (true, true) => format!("bsv drill exited with code {}", out.code),
             };
             let snippet: String = combined.chars().take(1200).collect();
             json!({
                 "ok": out.success,
                 "installed": true,
+                "packaged_mode": packaged,
+                "pinned_vault_commit": PINNED_BSV_COMMIT,
                 "exit_code": out.code,
                 "elapsed_ms": elapsed_ms,
                 "output": snippet,
+                "error": if out.success { Value::Null } else { json!(snippet) },
             })
         }
         Err(err) => json!({
             "ok": false,
             "installed": true,
+            "packaged_mode": packaged,
+            "pinned_vault_commit": PINNED_BSV_COMMIT,
             "elapsed_ms": started.elapsed().as_millis() as u64,
             "error": err,
         }),
