@@ -53,3 +53,5 @@ The `2026-12-26` `R-02.6` baseline was **`96 / 100`**, with four `LIVE_OLLAMA` f
 An earlier `2026-12-28` run scored **`87 / 100`**. Thirteen tasks failed in `0–26 ms` with HTTP `502` / `"No healthy endpoints in tier"` after a long `ASST-01` call. Root cause: `gpu_guard` hid every local GPU endpoint while VRAM was low, and `LOCAL_ONLY=1` left `chat()` with an empty candidate list. Isolated eval hives also stopped the host `buttersauce-camera` unit. Both defects are fixed: `chat()` waits up to `20 s` for throttle to clear, and isolated hives skip host camera systemd sync. That `87 / 100` run is **not** the shipped baseline.
 
 `ACT-02` previously passed while reading a non-existent `turn.duration_ms` field (`wall_ms: 0`, `model_calls: 0`). The harness now reads `elapsed_ms` and nested `model_calls`.
+
+This 100-task harness is not a substitute for live `scripts/verify-all-systems.sh`, which draws a random Wikipedia topic and random nearby POI categories on each run. The harness scores stay as measured on `2026-12-28`; later live gate runs are recorded separately from this JSONL.

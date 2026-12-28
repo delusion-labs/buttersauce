@@ -7,6 +7,7 @@ Closed Day-0 work already on `main`: sandboxed `SKILL.md` manifests (`#6`), Wayl
 ## Open Challenges
 
 1. **The 8 GB Club — Benchmarked Local GPU & Model Presets (`models.toml` / `docs/BENCHMARKS_V01.md`)** (`#3`)
+   - [`docs/BENCHMARKS_V01.md`](./BENCHMARKS_V01.md) §5 already records an 8 GB-class `llama3.2:latest` + `nomic-embed-text` recipe on a 12 GB RTX 3060. This host has no 8 GB laptop or 8 GB discrete GPU, so that laptop measurement is still open.
    - Add tested `models.toml` + `OLLAMA_KV_CACHE_TYPE=q8_0` presets for consumer 6–12 GB GPUs (RTX 3060, 4060, RX 6700 XT, laptop 8 GB cards) with real `tok/s`, VRAM usage, and multi-step tool-call pass rates.
    - Acceptance: include raw `ollama ps` + `nvidia-smi` / `rocm-smi` receipts showing `100% GPU` (zero silent CPU offload).
 

@@ -1,6 +1,6 @@
 # BUTTERSAUCE v0.1.0-alpha — Measured Benchmarks & Verification Report
 
-**Measured Against:** `cursor/anti-theater-guardrails-9896` (eval `2026-12-28`; footprint remeasure `2026-12-27`)  
+**Measured Against:** `cursor/anti-theater-guardrails-9896` (eval `2026-12-28`; footprint remeasure `2026-12-28`)  
 **Hardware:** Linux x86_64 workstation, NVIDIA RTX 3060 (`12288 MB` VRAM), local Ollama (`llama3.2:latest`, `hermes3:latest`, `qwen2.5vl:3b`, `nomic-embed-text`)  
 **Policy:** Every metric below is directly measured on `--release` binaries — zero synthetic benchmarks, zero extrapolated latencies, and explicit tier separation so fast deterministic checks never mask local LLM inference time.
 
@@ -10,15 +10,15 @@
 
 | Artifact / Metric | Measured Value | Provenance |
 | --- | --- | --- |
-| `buttersauce-hive` (`--release`) | `38.6 MB` (`38578616` bytes) | `target/release/buttersauce-hive` (`2026-12-27`) |
-| `buttersauce-ctl` (`--release`) | `12.1 MB` | `target/release/buttersauce-ctl` (`2026-12-27`) |
-| `buttersauce-audio` (`--release`, CUDA) | `129.1 MB` | `target/release/buttersauce-audio`; omitted from slim Core packages |
-| `buttersauce-deck` (`--release`, Tauri/WebKitGTK) | `10.0 MB` | `deck/src-tauri/target/release/buttersauce-deck` (`2026-12-27`) |
-| `buttersauce-phone` (`--release`) | `8.4 MB` | `target/release/buttersauce-phone` (`2026-12-27`) |
-| `buttersauce-camera` (`--release`) | `5.5 MB` | `target/release/buttersauce-camera` (`2026-12-27`) |
-| Slim Core v0.1 package (`BUTTERSAUCE_INCLUDE_VOICE=0`) | `26.6 MB` tarball / `19.9 MB` `.deb` | `scripts/package-linux.sh` (`2026-12-27`; no voice daemon or weights) |
+| `buttersauce-hive` (`--release`) | `39.7 MB` (`39662560` bytes) | `target/release/buttersauce-hive` (`2026-12-28`) |
+| `buttersauce-ctl` (`--release`) | `12.4 MB` (`12365912` bytes) | `target/release/buttersauce-ctl` (`2026-12-28`) |
+| `buttersauce-audio` (`--release`, CUDA) | `129.1 MB` (`129073224` bytes) | `target/release/buttersauce-audio` (`2026-12-27`); omitted from slim Core packages |
+| `buttersauce-deck` (`--release`, Tauri/WebKitGTK) | `10.1 MB` (`10132304` bytes) | `deck/src-tauri/target/release/buttersauce-deck` (`2026-12-28`) |
+| `buttersauce-phone` (`--release`) | `8.4 MB` (`8419376` bytes) | `target/release/buttersauce-phone` (`2026-12-28`) |
+| `buttersauce-camera` (`--release`) | `4.7 MB` (`4746536` bytes) | `target/release/buttersauce-camera` (`2026-12-28`) |
+| Slim Core v0.1 package (`BUTTERSAUCE_INCLUDE_VOICE=0`) | `27.1 MB` tarball (`27094914` bytes) / `20.2 MB` `.deb` (`20205928` bytes) | `scripts/package-linux.sh` (`2026-12-28`; no voice daemon or weights) |
 | Cold / warm `buttersauce-hive` boot (`--release`) | `22–52 ms` | Isolated temp smoke (`Slice 10` / `U-03`, `2026-12-26`) |
-| Isolated idle `buttersauce-hive` RSS | `58.0 MB` (`59384` kB) | `/proc/<pid>/status` `VmRSS`, isolated `LOCAL_ONLY` hive (`2026-12-27`) |
+| Isolated idle `buttersauce-hive` RSS | `57.3 MB` (`58652` kB) | `/proc/<pid>/status` `VmRSS`, isolated `LOCAL_ONLY` hive on `127.0.0.1:17855` (`2026-12-28`, `build_sha` `aecc682`) |
 | Eval `buttersauce-hive` RSS | `56.9–70.3 MB` under 100-task eval | `/proc/<pid>/status` `VmRSS` (`R-02.6`, `2026-12-26`) |
 | GPU VRAM & temperature under local eval | `7232 / 12288 MB` VRAM @ `57°C` | `nvidia-smi` during `R-02.6` |
 
