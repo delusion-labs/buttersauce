@@ -1062,6 +1062,78 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn bwrap_host_net_reaches_loopback_unshare_net_does_not() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback probe");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking loopback probe");
+        let port = listener.local_addr().expect("loopback probe addr").port();
+        let acceptor = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+            while std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        use std::io::{Read, Write};
+                        let mut buf = [0_u8; 256];
+                        let _ = stream.read(&mut buf);
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                        );
+                        return true;
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    Err(_) => return false,
+                }
+            }
+            false
+        });
+
+        let url = format!("http://127.0.0.1:{port}/");
+        let blocked = run_bwrap_argv(
+            &[
+                "curl".into(),
+                "-fsS".into(),
+                "--max-time".into(),
+                "2".into(),
+                url.clone(),
+            ],
+            false,
+            None,
+        )
+        .await
+        .expect("bwrap spawned");
+        assert!(
+            !blocked.success,
+            "unshare-net bwrap must not reach host loopback"
+        );
+
+        let allowed = run_bwrap_argv(
+            &[
+                "curl".into(),
+                "-fsS".into(),
+                "--max-time".into(),
+                "2".into(),
+                url,
+            ],
+            true,
+            None,
+        )
+        .await
+        .expect("bwrap spawned");
+        assert!(
+            allowed.success,
+            "host-net bwrap reached loopback probe: stdout={} stderr={}",
+            allowed.stdout, allowed.stderr
+        );
+        assert!(
+            acceptor.join().expect("loopback probe thread"),
+            "host-net bwrap never connected to the loopback probe"
+        );
+    }
+
     #[test]
     fn rejects_unknown_bin() {
         assert!(validate_argv("rm", &["-rf", "/"] as &[&str]).is_err());

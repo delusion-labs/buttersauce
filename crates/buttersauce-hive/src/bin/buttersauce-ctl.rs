@@ -1404,6 +1404,28 @@ fn evaluate_doctor_ok(checks: &[DoctorCheck]) -> bool {
     checks.iter().all(|c| !c.required || c.status == "pass")
 }
 
+const BWRAP_SECURITY_FLOOR: (u64, u64, u64) = (0, 12, 0);
+
+fn parse_bwrap_semver(text: &str) -> Option<(u64, u64, u64)> {
+    let token = text.split_whitespace().find(|part| {
+        part.chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_digit())
+    })?;
+    let mut parts = token.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = match parts.next() {
+        Some(raw) => raw.parse::<u64>().ok()?,
+        None => 0,
+    };
+    Some((major, minor, patch))
+}
+
+fn bwrap_meets_security_floor(version: (u64, u64, u64)) -> bool {
+    version >= BWRAP_SECURITY_FLOOR
+}
+
 async fn run_doctor_checks() -> DoctorReport {
     let root = resolve_doctor_root();
     let local_only = matches!(
@@ -1463,6 +1485,62 @@ async fn run_doctor_checks() -> DoctorReport {
             status: "fail",
             detail: format!("bwrap not executable: {err}"),
             fix_hint: Some("Install bubblewrap: sudo apt install bubblewrap".into()),
+        }),
+    }
+
+    // 1b. Bubblewrap CVE-2026-87766 floor (warn; stock Ubuntu 22.04/24.04 packages are older)
+    match buttersauce_sandbox::run("bwrap", &["--version"]) {
+        Ok(out) if out.success => match parse_bwrap_semver(&out.stdout) {
+            Some(version) if bwrap_meets_security_floor(version) => checks.push(DoctorCheck {
+                id: "bwrap_version",
+                required: false,
+                status: "pass",
+                detail: format!(
+                    "bubblewrap {}.{}.{} meets the CVE-2026-87766 floor (>= 0.12.0)",
+                    version.0, version.1, version.2
+                ),
+                fix_hint: None,
+            }),
+            Some(version) => checks.push(DoctorCheck {
+                id: "bwrap_version",
+                required: false,
+                status: "warn",
+                detail: format!(
+                    "bubblewrap {}.{}.{} is below the CVE-2026-87766 floor (>= 0.12.0); Challenge #7 reports against this host package are not Buttersauce sandbox escapes",
+                    version.0, version.1, version.2
+                ),
+                fix_hint: Some(
+                    "Install bubblewrap >= 0.12.0. Debian 13 ships 0.12.0. Stock Ubuntu 24.04 ships 0.9.0 and Ubuntu 22.04 ships 0.6.1.".into(),
+                ),
+            }),
+            None => checks.push(DoctorCheck {
+                id: "bwrap_version",
+                required: false,
+                status: "warn",
+                detail: format!(
+                    "could not parse bwrap --version output: {}",
+                    out.stdout.trim()
+                ),
+                fix_hint: Some("Install bubblewrap >= 0.12.0 and re-run doctor.".into()),
+            }),
+        },
+        Ok(out) => checks.push(DoctorCheck {
+            id: "bwrap_version",
+            required: false,
+            status: "warn",
+            detail: format!(
+                "bwrap --version failed (exit {}): {}",
+                out.code,
+                out.stderr.trim()
+            ),
+            fix_hint: Some("Install bubblewrap >= 0.12.0 and re-run doctor.".into()),
+        }),
+        Err(err) => checks.push(DoctorCheck {
+            id: "bwrap_version",
+            required: false,
+            status: "warn",
+            detail: format!("bwrap --version not executable: {err}"),
+            fix_hint: Some("Install bubblewrap >= 0.12.0 and re-run doctor.".into()),
         }),
     }
 
@@ -1913,5 +1991,25 @@ mod doctor_tests {
             fix_hint: Some("install bwrap".into()),
         }];
         assert!(!evaluate_doctor_ok(&fail_required));
+    }
+
+    #[test]
+    fn parse_bwrap_semver_reads_stock_and_floor_versions() {
+        assert_eq!(
+            super::parse_bwrap_semver("bubblewrap 0.6.1\n"),
+            Some((0, 6, 1))
+        );
+        assert_eq!(
+            super::parse_bwrap_semver("bubblewrap 0.9.0"),
+            Some((0, 9, 0))
+        );
+        assert_eq!(
+            super::parse_bwrap_semver("bubblewrap 0.12.0"),
+            Some((0, 12, 0))
+        );
+        assert!(!super::bwrap_meets_security_floor((0, 6, 1)));
+        assert!(!super::bwrap_meets_security_floor((0, 9, 0)));
+        assert!(super::bwrap_meets_security_floor((0, 12, 0)));
+        assert!(super::parse_bwrap_semver("not a version").is_none());
     }
 }

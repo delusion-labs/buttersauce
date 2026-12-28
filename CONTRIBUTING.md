@@ -9,12 +9,13 @@ Thank you for your interest in contributing to **BUTTERSAUCE**, a local-first Li
    sudo apt-get install -y bubblewrap libwebkit2gtk-4.1-dev libgtk-3-dev \
      libayatana-appindicator3-dev librsvg2-dev pkg-config build-essential
    ```
+   Challenge `#7` and security reviews need **`bubblewrap >= 0.12.0`** (`CVE-2026-87766`). Stock Ubuntu 22.04 ships `0.6.1` and stock Ubuntu 24.04 ships `0.9.0`.
 2. **Verify your local environment:**
    ```bash
    cargo build --release -p buttersauce-hive --bin buttersauce-ctl
    ./target/release/buttersauce-ctl doctor
    ```
-   `buttersauce-ctl doctor` checks Bubblewrap unprivileged userns containment (including Ubuntu AppArmor guidance), `buttersauce.toml` / `models.toml`, local Ollama availability, optional `vec0.so` SHA-256, and GTK3/WebKitGTK runtime hints.
+   `buttersauce-ctl doctor` checks Bubblewrap unprivileged userns containment (including Ubuntu AppArmor guidance), warns when `bwrap` is below `0.12.0`, and also checks `buttersauce.toml` / `models.toml`, local Ollama availability, optional `vec0.so` SHA-256, and GTK3/WebKitGTK runtime hints.
 
 ## Engineering Standards
 
