@@ -57,6 +57,17 @@ pub fn cam_get(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
     rb
 }
 
+pub fn cam_post(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
+    let rb = client.post(url);
+    if let Ok(secret) = std::env::var("BUTTERSAUCE_BUS_SECRET") {
+        let trimmed = secret.trim();
+        if !trimmed.is_empty() {
+            return rb.bearer_auth(trimmed);
+        }
+    }
+    rb
+}
+
 fn timeline_store() -> &'static Arc<RwLock<VecDeque<TimelineEntry>>> {
     TIMELINE.get_or_init(|| Arc::new(RwLock::new(VecDeque::with_capacity(MAX_TIMELINE))))
 }

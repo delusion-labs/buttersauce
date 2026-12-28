@@ -63,6 +63,7 @@ interface CameraInfoState {
   usb2Limit: boolean;
   modes: Array<{ id: string; available?: boolean }>;
   detections: NormalizedDetection[];
+  devices: Array<{ path: string; name: string; capture: boolean }>;
 }
 
 interface SessionStatusState {
@@ -499,7 +500,16 @@ export function VisionCamPane() {
         const parsedInfo: CameraInfoState = {
           ok: info?.ok !== false,
           live: Boolean(info?.live),
-          device: typeof info?.device === "string" ? info.device : "/dev/video0",
+          device: typeof info?.device === "string" ? info.device : "",
+          devices: Array.isArray(info?.devices)
+            ? info.devices
+                .filter((d: { path?: unknown }) => typeof d?.path === "string")
+                .map((d: { path: string; name?: unknown; capture?: unknown }) => ({
+                  path: d.path,
+                  name: typeof d.name === "string" ? d.name : d.path,
+                  capture: d.capture !== false,
+                }))
+            : [],
           brio: Boolean(info?.brio),
           mode: typeof info?.mode === "string" ? info.mode : "",
           width: w,
@@ -530,6 +540,19 @@ export function VisionCamPane() {
           modes: Array.isArray(info?.modes) ? info.modes : [],
           detections: normalizeDetections(info?.detections as DetectionInput[]),
         };
+        try {
+          const faces = await invoke<any>("hive_pane_action", {
+            action: "face_scan",
+            args: {},
+          });
+          if (faces?.ok === false && typeof faces?.error === "string") {
+            setCamErr(`Face gallery: ${sanitizeVisionError(faces.error)}`);
+          } else if (Array.isArray(faces?.detections) && faces.detections.length > 0) {
+            parsedInfo.detections = normalizeDetections(faces.detections as DetectionInput[]);
+          }
+        } catch (faceErr) {
+          setCamErr(`Face gallery: ${sanitizeVisionError(String(faceErr))}`);
+        }
         setCamInfo(parsedInfo);
         setNaturalSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
         setCamOffline(false);
@@ -723,6 +746,13 @@ export function VisionCamPane() {
       });
       const elapsed = Math.max(1, Date.now() - startMs);
       if (res?.ok && typeof res.analysis === "string" && res.analysis.trim()) {
+        if (Array.isArray(res.faces) && res.faces.length > 0) {
+          setCamInfo((prev) =>
+            prev
+              ? { ...prev, detections: normalizeDetections(res.faces as DetectionInput[]) }
+              : prev
+          );
+        }
         const modelStr = String(res.model || privacyConfig.localVisionModel);
         const providerStr = formatProviderFromModel(
           modelStr,
@@ -1138,12 +1168,36 @@ export function VisionCamPane() {
                   {source === "split"
                     ? "Split Live · Camera + Screen"
                     : source === "camera"
-                      ? `Camera · ${camInfo?.device || "/dev/video0"}${camInfo?.brio ? " (Brio)" : ""}`
+                      ? `Camera · ${camInfo?.device || "auto"}${camInfo?.brio ? " (Brio)" : ""}`
                       : `Screen · ${screenStats.window_title || sessionStatus.focusedWindow || "Active Desktop"}`}
                 </span>
                 <span className="vis-stage-meta">
                   {source === "camera" && camInfo ? (
                     <>
+                      {camInfo.devices.filter((d) => d.capture).length > 0 ? (
+                        <select
+                          aria-label="Camera capture device"
+                          data-testid="vis-camera-device-select"
+                          value={camInfo.device}
+                          onChange={(e) => {
+                            const device = e.target.value;
+                            void invoke("hive_pane_action", {
+                              action: "camera_select",
+                              args: { device },
+                            })
+                              .then(() => refreshTelemetry({ forceFrame: true }))
+                              .catch((err) => setCamErr(sanitizeVisionError(String(err))));
+                          }}
+                        >
+                          {camInfo.devices
+                            .filter((d) => d.capture)
+                            .map((d) => (
+                              <option key={d.path} value={d.path}>
+                                {d.name ? `${d.name} (${d.path})` : d.path}
+                              </option>
+                            ))}
+                        </select>
+                      ) : null}
                       <span>{`${naturalSize.w}×${naturalSize.h}`}</span>
                       <span>·</span>
                       <span>
@@ -1248,7 +1302,7 @@ export function VisionCamPane() {
                       <div className="mem-empty-desc">
                         {probe?.brioUsb || probe?.video0 ? (
                           <>
-                            {`Camera hardware detected at ${probe.device || "/dev/video0"}, but the local MJPEG stream service is not responding. Start `}
+                            {`Camera hardware detected at ${probe.device || "auto"}, but the local MJPEG stream service is not responding. Start `}
                             <code className="geo-inline-code">buttersauce-camera</code>
                             {" or switch to Screen source."}
                           </>
@@ -1624,7 +1678,7 @@ export function VisionCamPane() {
                   <div className="mem-empty-title">Awaiting Video Frame</div>
                   <div className="mem-empty-desc">
                     Camera endpoint responded, waiting for the first buffered frame from{" "}
-                    <code className="geo-inline-code">{camInfo?.device || "/dev/video0"}</code>.
+                    <code className="geo-inline-code">{camInfo?.device || "auto"}</code>.
                   </div>
                 </div>
               )}

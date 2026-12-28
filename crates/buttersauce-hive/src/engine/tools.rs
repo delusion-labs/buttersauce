@@ -1321,6 +1321,8 @@ pub(super) async fn execute_tool_attempt(
                     .to_string();
                 if name.is_empty() {
                     json!({ "ok": false, "error": "person_remember requires non-empty name" })
+                } else if crate::face_id::is_placeholder_person_name(&name) {
+                    json!({ "ok": false, "error": "person_remember refuses placeholder names such as UNIDENTIFIED PERSON" })
                 } else if let Some(mem) = memory {
                     let m = Arc::clone(mem);
                     let n = name.clone();
@@ -1579,6 +1581,12 @@ pub(super) async fn execute_tool_attempt(
                     obj.insert("origin_age_secs".into(), json!(origin_age_secs));
                     obj.insert("origin_source".into(), json!(origin_source));
                     obj.insert("map_opened".into(), json!(res.ok && !res.stops.is_empty()));
+                    if !res.ok || res.stops.is_empty() {
+                        obj.insert(
+                            "error".into(),
+                            json!("No verified nearby places found within 35 km"),
+                        );
+                    }
                 }
                 val
             }

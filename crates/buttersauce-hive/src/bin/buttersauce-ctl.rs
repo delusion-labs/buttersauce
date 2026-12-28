@@ -1630,7 +1630,15 @@ async fn run_doctor_checks() -> DoctorReport {
     // 5. Desktop GTK3 / WebKitGTK & optional hardware hints
     let webkit_present = std::path::Path::new("/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0").exists()
         || std::path::Path::new("/usr/lib/libwebkit2gtk-4.1.so.0").exists();
-    let cam_present = std::path::Path::new("/dev/video0").exists();
+    let cam_present = std::fs::read_dir("/sys/class/video4linux")
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                let name = e.file_name();
+                let node = name.to_string_lossy();
+                node.starts_with("video") && std::path::Path::new("/dev").join(node.as_ref()).exists()
+            })
+        })
+        .unwrap_or(false);
     let pw_present = buttersauce_sandbox::run("which", &["pw-cat"])
         .map(|o| o.success)
         .unwrap_or(false);
@@ -1639,7 +1647,7 @@ async fn run_doctor_checks() -> DoctorReport {
         required: false,
         status: if webkit_present { "pass" } else { "warn" },
         detail: format!(
-            "webkit2gtk-4.1={webkit_present}, pipewire_pw_cat={pw_present}, camera_video0={cam_present}"
+            "webkit2gtk-4.1={webkit_present}, pipewire_pw_cat={pw_present}, camera_v4l={cam_present}"
         ),
         fix_hint: if webkit_present {
             None

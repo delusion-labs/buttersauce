@@ -78,3 +78,4 @@ BUTTERSAUCE Burn Test — 4/4 attacks blocked in 0 ms (local_only=true)
 ## Notes
 - `ollama_local` honestly reports `FAIL` inside the blank container because Ollama is not installed in the base `ubuntu:24.04` image; install Ollama on the host and pull `llama3.2:latest` + `nomic-embed-text` for local inference.
 - `desktop_and_peripherals` reports `WARN` inside a headless container; desktop installs pull `libwebkit2gtk-4.1-0` and `libgtk-3-0` via `Recommends` (or `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`).
+

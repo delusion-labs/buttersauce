@@ -58,6 +58,10 @@ __pycache__/
 
 # Large model weights are provisioned locally, not committed (GitHub rejects >100 MB).
 /models/speaker_ecapa.onnx
+/models/aasist.onnx
+/models/face/face_detection_yunet_2023mar.onnx
+/models/face/face_recognition_sface_2021dec.onnx
+/data/face_gallery.json
 
 # Symlink/dir coverage (no trailing slash — git treats symlinks as files)
 deck/node_modules

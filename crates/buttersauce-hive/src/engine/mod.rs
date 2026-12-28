@@ -17,6 +17,7 @@ mod worktree_ops;
 mod tests;
 
 pub use research::direct_research;
+pub(crate) use research::quarantine_untrusted_research_text;
 pub use turn::{run_cognitive_turn, TurnContext, CRITIC_OVERRIDE};
 pub(crate) use agent_guard::{issue_destructive_challenge, verify_destructive_challenge};
 pub(crate) use coder_tools::{confirm_gui_launch, gui_launch_status, kill_active_command};

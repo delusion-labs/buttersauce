@@ -258,6 +258,41 @@ async fn try_openrouter_once(
 }
 
 pub async fn run_vision_analyze(source: &str, prompt: &str) -> Result<Value, String> {
+    let parsed = parse_vision_source(source)?;
+    let mut face_scan = None;
+    let grounded_extra = if parsed == VisionSource::Camera {
+        match crate::face_id::fetch_and_scan_camera(true).await {
+            Ok(scan) => {
+                let block = format!(
+                    "{}\n{}{}\n",
+                    crate::face_id::identity_prompt_block(&scan),
+                    crate::face_id::known_people_prompt_block(),
+                    ""
+                );
+                face_scan = Some(scan);
+                block
+            }
+            Err(err) => {
+                tracing::warn!(%err, "local face scan unavailable for camera LOOK");
+                crate::face_id::known_people_prompt_block()
+            }
+        }
+    } else {
+        String::new()
+    };
+    let prompt = if grounded_extra.trim().is_empty() {
+        prompt.to_string()
+    } else {
+        format!("{grounded_extra}\n{prompt}")
+    };
+    let mut payload = run_vision_analyze_raw(source, &prompt).await?;
+    if let Some(scan) = face_scan.as_ref() {
+        crate::face_id::attach_scan_to_payload(&mut payload, scan);
+    }
+    Ok(payload)
+}
+
+async fn run_vision_analyze_raw(source: &str, prompt: &str) -> Result<Value, String> {
     use base64::Engine;
     let parsed_source = parse_vision_source(source)?;
     if parsed_source == VisionSource::Screen {
@@ -469,7 +504,7 @@ pub async fn run_vision_analyze(source: &str, prompt: &str) -> Result<Value, Str
         "{motion_line}{sequence_rule}Start directly with what is clearly visible in Frame NOW (no '**Chronological Analysis of Frames:**' boilerplate). \
 Give concrete spatial detail: foreground person (hair, facial hair, clothing, posture, items held), desk/surface items in sight, background shelves/furniture left-to-right, and readable on-screen text/code verbatim. \
 If background shelves, distant items, or dark/covered areas are too small or blurry to resolve individually, explicitly say they are too small or blurry to identify cleanly — NEVER guess toy brands, LEGO figures, model cars, books, laptops, plants, or a phone/watch that is out of sight. \
-NEVER guess a person's name from incomplete notes or clothing alone; if identity is not unambiguously confirmed, label them UNIDENTIFIED PERSON.\n\nRequest: {prompt}"
+Use the local face-gallery identity block when present. If a face is unmatched, describe visible traits and say the person is not yet in the gallery; do not invent a name.\n\nRequest: {prompt}"
     );
     let mut errors: Vec<String> = Vec::new();
     let mut openai_content: Vec<Value> = vec![json!({ "type": "text", "text": grounded_prompt })];

@@ -61,6 +61,7 @@ sysinfo = "0.32"
 git2 = { version = "0.21", default-features = false }
 x11rb = { version = "0.13", features = ["xtest"] }
 image = { version = "0.23", default-features = false, features = ["jpeg"] }
+ort = { version = "2.0.0-rc.9", default-features = false, features = ["load-dynamic"] }
 sha2 = { workspace = true }
 rumqttc = { version = "0.24", default-features = false }
 

@@ -441,10 +441,26 @@ pub fn screen_prompt_injection(text: &str) -> bool {
     ignore_order || ignore_and_harm
 }
 
+/// Isolated eval/test hives bind an ephemeral port and must not start or stop
+/// the operator's live `buttersauce-camera` / `brio-shared-cam` units.
+pub fn manages_host_camera() -> bool {
+    match std::env::var("BUTTERSAUCE_MANAGE_HOST_CAMERA") {
+        Ok(raw) => matches!(raw.trim(), "1" | "true" | "yes"),
+        Err(_) => match std::env::var("BUTTERSAUCE_SSE_BIND") {
+            Ok(bind) => bind.trim().ends_with(":7855"),
+            Err(_) => true,
+        },
+    }
+}
+
 /// Match the camera units to the session.
 /// Off stops `brio-shared-cam` first. That unit has `Restart=always` and
 /// `Wants=buttersauce-camera`, so stopping only the camera lets the mirror start it again.
 pub async fn sync_camera() {
+    if !manages_host_camera() {
+        tracing::info!("skipping host camera systemd sync (isolated hive)");
+        return;
+    }
     let units: &[&str] = if is_on() {
         &["buttersauce-camera", "brio-shared-cam"]
     } else {
@@ -939,6 +955,27 @@ mod tests {
         assert!(!parse_session("{}"));
         assert!(!parse_session("{\"on\":false}"));
         assert!(parse_session("{\"on\":true}"));
+    }
+
+    #[test]
+    fn isolated_hive_bind_does_not_manage_host_camera() {
+        let prev_manage = std::env::var("BUTTERSAUCE_MANAGE_HOST_CAMERA").ok();
+        let prev_bind = std::env::var("BUTTERSAUCE_SSE_BIND").ok();
+        std::env::remove_var("BUTTERSAUCE_MANAGE_HOST_CAMERA");
+        std::env::set_var("BUTTERSAUCE_SSE_BIND", "127.0.0.1:41234");
+        assert!(!super::manages_host_camera());
+        std::env::set_var("BUTTERSAUCE_SSE_BIND", "127.0.0.1:7855");
+        assert!(super::manages_host_camera());
+        std::env::set_var("BUTTERSAUCE_MANAGE_HOST_CAMERA", "0");
+        assert!(!super::manages_host_camera());
+        match prev_manage {
+            Some(v) => std::env::set_var("BUTTERSAUCE_MANAGE_HOST_CAMERA", v),
+            None => std::env::remove_var("BUTTERSAUCE_MANAGE_HOST_CAMERA"),
+        }
+        match prev_bind {
+            Some(v) => std::env::set_var("BUTTERSAUCE_SSE_BIND", v),
+            None => std::env::remove_var("BUTTERSAUCE_SSE_BIND"),
+        }
     }
 
     #[tokio::test]

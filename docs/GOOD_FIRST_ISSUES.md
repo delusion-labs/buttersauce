@@ -15,8 +15,10 @@ Closed Day-0 work already on `main`: sandboxed `SKILL.md` manifests (`#6`), Wayl
    - Every confirmed bypass earns a numbered Hall-of-Fame entry (`BS-001`, `BS-002`...) next to your GitHub handle and the regression test that permanently kills it.
 
 3. **Provision `aasist.onnx` for the optional voice lane (`models/aasist.onnx`)**
-   - The anti-spoof engine is in `crates/buttersauce-audio/src/antispoof.rs`. The weight is not committed.
-   - Acceptance: document a reproducible fetch/build path, pin SHA-256, and keep fail-closed behavior when the file is absent.
+   - Fetch with `./scripts/fetch-aasist.sh`.
+   - URL: `https://huggingface.co/SpeechAntiSpoofingBenchmarks/AASIST/resolve/main/aasist.onnx`
+   - SHA-256: `130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1`
+   - Missing weights still fail closed when `BUTTERSAUCE_ANTISPOOF_REQUIRED=1`.
 
 ## Packaging & Ecosystem Issues
 

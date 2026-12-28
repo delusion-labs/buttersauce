@@ -216,6 +216,16 @@ fn normalize_geo_query(raw: &str) -> String {
         "parking".to_string()
     } else if matches!(cand, "hotel" | "hotels" | "albergo") {
         "hotel".to_string()
+    } else if cand.contains("print shop")
+        || cand.contains("printshop")
+        || cand.contains("copy shop")
+        || cand.contains("copyshop")
+        || cand.contains("copisteria")
+        || cand.contains("tipografia")
+        || cand == "printer"
+        || cand == "printers"
+    {
+        "copyshop".to_string()
     } else if stripped.is_empty() {
         trimmed.to_string()
     } else {
@@ -236,6 +246,7 @@ fn osm_category_tag(normalized_query: &str) -> Option<(&'static str, &'static st
         "post_office" => Some(("amenity", "post_office")),
         "parking" => Some(("amenity", "parking")),
         "hotel" => Some(("tourism", "hotel")),
+        "copyshop" => Some(("shop", "copyshop")),
         _ => None,
     }
 }
@@ -253,6 +264,7 @@ fn osm_overpass_filter(normalized_query: &str) -> Option<&'static str> {
         "post_office" => Some(r#"[amenity~"^(post_office|parcel_locker)$"]"#),
         "parking" => Some(r#"[amenity="parking"]"#),
         "hotel" => Some(r#"[tourism~"^(hotel|guest_house|motel)$"]"#),
+        "copyshop" => Some(r#"[shop~"^(copyshop|printer)$"]"#),
         _ => None,
     }
 }
@@ -1102,6 +1114,17 @@ mod tests {
         assert_eq!(normalize_geo_query("drugstore"), "pharmacy");
         assert_eq!(normalize_geo_query("grocery store"), "supermarket");
         assert_eq!(normalize_geo_query("pharmacy"), "pharmacy");
+        assert_eq!(normalize_geo_query("print shop"), "copyshop");
+        assert_eq!(
+            normalize_geo_query("Hey Edan, find the nearest print shop."),
+            "copyshop"
+        );
+        assert_eq!(normalize_geo_query("copisteria vicino"), "copyshop");
+        assert_eq!(osm_category_tag("copyshop"), Some(("shop", "copyshop")));
+        assert_eq!(
+            osm_overpass_filter("copyshop"),
+            Some(r#"[shop~"^(copyshop|printer)$"]"#)
+        );
     }
 
     #[test]

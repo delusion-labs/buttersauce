@@ -39,7 +39,7 @@ Want the 5-minute tour of the codebase first? Read **[`docs/ARCHITECTURE_MAP.md`
 | Local `Code Diff` | **Working** | Atomic worktree Apply/Reject with `409` conflict rollback |
 | MCP `2026-07-28` + legacy fallback | **Working** | Settings probe and runtime tool calls try stateless `server/discover`, then `initialize` |
 | LAN/HTTPS Phone Relay + QR | **Working** | Native Rust `buttersauce-phone` (`:7856`) proxies `/mobile` & `/location` with one-scan QR pairing |
-| CUDA Voice + `aasist.onnx` + Challenge | **Optional** | Voice bundle: CUDA `ECAPA-TDNN` + `Whisper` + ONNX `AntiSpoofEngine` (`aasist.onnx` weight optional/fail-closed) + 2-word spoken destructive challenge |
+| CUDA Voice + `aasist.onnx` + Challenge | **Optional** | Voice bundle: CUDA `ECAPA-TDNN` + `Whisper` + ONNX `AntiSpoofEngine` (`./scripts/fetch-aasist.sh`, SHA-256 `130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1`; missing weight fail-closed) + 2-word spoken destructive challenge |
 | `sqlite-vec` vector search | **Working** | Pinned to `v0.1.9` (`DELETE` chunk reclamation & `#274` regression tested); falls back to FTS5 if absent |
 | macOS / Windows native builds | **Not yet** | Linux-first (`bwrap` + WebKitGTK) |
 

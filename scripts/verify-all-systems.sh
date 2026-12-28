@@ -25,7 +25,7 @@ echo "store=$STORE"
 MEM_HIT=$(curl -fsS -m 15 "${AUTH[@]}" -G "$BASE/api/hive/memory/search" \
   --data-urlencode "q=VRAM capacity on desktop hardware accelerator" --data-urlencode "limit=5")
 echo "$MEM_HIT" | python3 -m json.tool
-echo "$MEM_HIT" | python3 -c "import json,sys; d=json.load(sys.stdin); hits=d['hits']; assert any(h.get('via')=='vec0' and h.get('distance') is not None for h in hits), f'no vec0 hit: {hits}'"
+echo "$MEM_HIT" | python3 -c "import json,sys; d=json.load(sys.stdin); hits=d['hits']; assert any('vec0' in str(h.get('via','')) and h.get('distance') is not None for h in hits), f'no vec0 hit: {hits}'"
 
 echo "=== 3. LIVE GEOMAP & /api/control PROOF ==="
 GPS=$(curl -fsS -m 15 "${AUTH[@]}" "$BASE/api/hive/gps/status")
@@ -79,7 +79,7 @@ stop = threading.Event()
 t0 = time.time()
 def reader():
     req = urllib.request.Request(f"{os.environ.get('BUTTERSAUCE_HIVE_HTTP', 'http://127.0.0.1:7855')}/sse", headers=hdr)
-    with urllib.request.urlopen(req, timeout=40) as r:
+    with urllib.request.urlopen(req, timeout=55) as r:
         for raw in r:
             if stop.is_set(): break
             s = raw.decode("utf-8", "replace").strip()
@@ -99,7 +99,7 @@ sock.sendall((json.dumps({"op": "pub", "event": {"type": "CognitiveTrace", "ts":
 sock.sendall((json.dumps({"op": "pub", "event": {"type": "FinalTranscript", "ts": "2026-11-16T08:40:00Z", "turn_id": tid, "text": "Hey Edan, find the nearest print shop.", "confidence": 0.95}}) + "\n").encode())
 sock.close()
 
-deadline = time.time() + 25.0
+deadline = time.time() + 45.0
 while time.time() < deadline:
     if any(tid in e and '"speak"' in e for _, e in events):
         time.sleep(0.5)

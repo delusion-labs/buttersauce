@@ -416,3 +416,13 @@ async fn provider_pool_hot_reloads_role_route_without_restart() {
     assert_eq!(seen_models.lock().unwrap().as_slice(), &["fast-v2"]);
     srv.abort();
 }
+
+#[test]
+fn qwen14_requires_post_load_vram_floor() {
+    // Desktop already occupies ~1.3 GiB on this 12 GiB card, so a cold 9.5 GiB
+    // load would drop free VRAM under the 1.5 GiB gpu_guard floor.
+    assert!(!super::transport::qwen14_fits_sample(10_900, 1_350, 12_288));
+    assert!(!super::transport::qwen14_fits_sample(1_100, 11_200, 12_288));
+    assert!(super::transport::qwen14_fits_sample(12_000, 400, 24_576));
+    assert!(super::transport::qwen14_fits_sample(2_000, 10_200, 12_288));
+}

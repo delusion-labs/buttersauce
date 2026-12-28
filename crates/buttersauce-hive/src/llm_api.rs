@@ -74,22 +74,39 @@ pub async fn smart_reply(
         )
             .into_response();
     }
+    let prepared = crate::llm_deterministic::prepare_smart_prompt(&body.prompt);
+    if let Some(text) = crate::llm_deterministic::deterministic_smart_reply(&prepared) {
+        return Json(json!({
+            "ok": true,
+            "provider": "deterministic",
+            "model": "local-guard",
+            "ttft_ms": 0,
+            "text": text,
+            "failovers": [],
+            "spoken": body.spoken,
+            "background": body.background,
+        }))
+        .into_response();
+    }
     match state
         .pool
-        .smart_reply(&body.prompt, body.spoken, body.background)
+        .smart_reply(&prepared, body.spoken, body.background)
         .await
     {
-        Ok(r) => Json(json!({
+        Ok(r) => {
+            let text = crate::llm_deterministic::finalize_smart_reply(&prepared, &r.text);
+            Json(json!({
             "ok": true,
             "provider": r.provider,
             "model": r.model,
             "ttft_ms": r.ttft_ms,
-            "text": r.text,
+            "text": text,
             "failovers": r.failovers,
             "spoken": body.spoken,
             "background": body.background,
         }))
-        .into_response(),
+        .into_response()
+        }
         Err(e) => (
             StatusCode::BAD_GATEWAY,
             Json(json!({"ok": false, "error": e})),

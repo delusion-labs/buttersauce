@@ -517,14 +517,19 @@ const PLAIN_DIRECT_SYSTEM: &str = "You are Buttersauce, a fast, accurate Linux d
 
 async fn plain_model_turn(
     pool: &Arc<ProviderPool>,
+    turn_id: &str,
     user_text: &str,
     tier: Tier,
     cfg: Option<&crate::hive::config::ModelsConfig>,
     route: &str,
 ) -> Result<TurnOutcome, String> {
-    let result = pool
-        .chat(tier, user_text, Some(PLAIN_DIRECT_SYSTEM), 4096, false)
+    let result = crate::llm::pool::CURRENT_TURN_ID
+        .scope(
+            turn_id.to_string(),
+            pool.chat(tier, user_text, Some(PLAIN_DIRECT_SYSTEM), 4096, false),
+        )
         .await?;
+    log_chat_result_call(turn_id, "plain_direct", route, &result, cfg).await;
     let cost = crate::llm::pool::estimate_cost_usd(
         &result.model,
         result.prompt_tokens,
@@ -777,6 +782,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     if bench_mode() {
         return plain_model_turn(
             pool,
+            turn_id,
             user_text,
             Tier::DeepReasoning,
             hive_cfg.as_ref(),
@@ -906,7 +912,15 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     }
     let tools = select_tools_for_turn(user_text, tier);
     if tools.is_empty() && !is_pure_greeting(user_text) {
-        return plain_model_turn(pool, user_text, tier, hive_cfg.as_ref(), "plain_direct").await;
+        return plain_model_turn(
+            pool,
+            turn_id,
+            user_text,
+            tier,
+            hive_cfg.as_ref(),
+            "plain_direct",
+        )
+        .await;
     }
     let tool_name_list: Vec<&str> = tools
         .iter()
@@ -1265,6 +1279,67 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         || user_low_init.starts_with("launch a mission");
     let mut step: usize = 0;
     let mut retry_steps: usize = 0;
+    let mut live_primed = false;
+    if !tools.is_empty() {
+        if let Some(scope) = explicit_live_sys_inspect_scope(user_text) {
+            bb.emit(ButtersauceEvent::trace(
+                turn_id,
+                TraceEvent::Thought {
+                    step: 0,
+                    phase: "ReAct".into(),
+                    reasoning: format!("live telemetry guard: calling sys_inspect(scope={scope})"),
+                    model: String::new(),
+                    elapsed_ms: 0,
+                },
+            ))
+            .await;
+            used_tools.push("sys_inspect".to_string());
+            let sys_args = json!({ "scope": scope });
+            let (sys_res, _) = execute_tool(0, "sys_inspect", &sys_args, &ctx).await;
+            turn_tool_records.push((
+                "sys_inspect".to_string(),
+                sys_res.get("ok").and_then(|v| v.as_bool()) == Some(true),
+            ));
+            messages.push(json!({
+                "role": "system",
+                "content": format!(
+                    "Live sys_inspect result (scope={scope}): {sys_res}. Answer the operator from this telemetry only. Do not call tools. Include the live GPU load and git branch when those fields are present."
+                )
+            }));
+            live_primed = true;
+        } else if let Some(geo_q) = explicit_live_geo_query(user_text) {
+            bb.emit(ButtersauceEvent::trace(
+                turn_id,
+                TraceEvent::Thought {
+                    step: 0,
+                    phase: "ReAct".into(),
+                    reasoning: format!("live geo guard: calling geo_radar(query={geo_q})"),
+                    model: String::new(),
+                    elapsed_ms: 0,
+                },
+            ))
+            .await;
+            used_tools.push("geo_radar".to_string());
+            let geo_args = json!({ "query": geo_q });
+            let (geo_res, geo) = execute_tool(0, "geo_radar", &geo_args, &ctx).await;
+            turn_tool_records.push((
+                "geo_radar".to_string(),
+                geo_res.get("ok").and_then(|v| v.as_bool()) == Some(true),
+            ));
+            if let Some((w, g, a)) = geo {
+                waze_url = Some(w);
+                google_maps_url = Some(g);
+                apple_maps_url = Some(a);
+            }
+            messages.push(json!({
+                "role": "system",
+                "content": format!(
+                    "Live geo_radar result: {geo_res}. Ground your reply strictly in these stops: state the closest 2-3 real places with exact distance_km and address, and confirm the GeoMap pane is updated. If ok is false or stops is empty, say no verified nearby place was found. Never claim you are still analyzing or checking. Do not call tools."
+                )
+            }));
+            live_primed = true;
+        }
+    }
     while step < MAX_TOOL_STEPS {
         if pool.stream_cancelled() {
             let speech = "Stopped before running the next tool step.".to_string();
@@ -1298,7 +1373,14 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         } else {
             tier
         };
-        let mut outcome = if mission_create_intent && step == 0 && !tools.is_empty() {
+        let mut outcome = if live_primed {
+            crate::llm::pool::CURRENT_TURN_ID
+                .scope(
+                    turn_id.to_string(),
+                    pool.chat_with_tools(step_tier, &messages, &[], 1024),
+                )
+                .await?
+        } else if mission_create_intent && step == 0 && !tools.is_empty() {
             let mission_tools: Vec<Value> = tools
                 .iter()
                 .filter(|t| t["function"]["name"].as_str() == Some("mission_manage"))

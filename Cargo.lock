@@ -449,6 +449,7 @@ dependencies = [
  "loom",
  "notify",
  "nvml-wrapper",
+ "ort",
  "parking_lot",
  "reqwest",
  "rumqttc",

@@ -612,6 +612,10 @@ pub(super) fn build_known_people_block(memory: Option<&Arc<MemoryStore>>) -> Str
     let lines: Vec<String> = people
         .into_iter()
         .filter_map(|p| {
+            let title = p.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            if crate::face_id::is_placeholder_person_name(title) {
+                return None;
+            }
             let body = p.get("body")?.as_str()?;
             Some(format!("- {}", body.chars().take(240).collect::<String>()))
         })

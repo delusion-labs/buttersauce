@@ -142,7 +142,7 @@ impl Default for ButtersauceConfig {
                 ttfa_target_ms: 350,
                 barge_abort_ms: 50,
                 vad_threshold: 0.45,
-                audio_device: "buttersauce_loop.monitor".into(),
+                audio_device: "default".into(),
                 sentence_min_chars: 24,
             },
             gpu: GpuCfg {

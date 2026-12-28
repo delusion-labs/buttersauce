@@ -69,6 +69,7 @@ pub async fn pane_action(
             handle_worktree_action("worktree_reject", &args).await
         }
         "camera_probe" => handle_camera_probe().await,
+        "camera_select" => handle_camera_select(&args).await,
         "memory_store" | "memory_pin" | "memory_delete" => {
             handle_memory_ops(&state, &action, &args).await
         }
@@ -218,6 +219,28 @@ pub async fn pane_action(
                     "checks": checks,
                 })),
             )
+        }
+        "face_scan" => {
+            match crate::face_id::fetch_and_scan_camera(false).await {
+                Ok(scan) => (
+                    StatusCode::OK,
+                    Json(json!({
+                        "ok": true,
+                        "width": scan.width,
+                        "height": scan.height,
+                        "detections": crate::face_id::detections_json(&scan),
+                        "identity": scan.faces.iter().map(|f| json!({
+                            "name": f.name,
+                            "cosine": f.cosine,
+                            "score": f.det.score,
+                        })).collect::<Vec<_>>(),
+                    })),
+                ),
+                Err(e) => (
+                    StatusCode::OK,
+                    Json(json!({ "ok": false, "error": e, "detections": [] })),
+                ),
+            }
         }
         "vision_analyze" => {
             let source = args
@@ -513,7 +536,70 @@ async fn handle_life_ops(state: &MobileState, action: &str, args: &Value) -> Act
     }
 }
 
+fn list_v4l_capture_devices() -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    let rd = match std::fs::read_dir("/sys/class/video4linux") {
+        Ok(rd) => rd,
+        Err(err) => {
+            tracing::debug!(%err, "camera_probe could not enumerate /sys/class/video4linux");
+            return out;
+        }
+    };
+    for entry in rd.flatten() {
+        let sys = entry.path();
+        let node = entry.file_name();
+        let node = node.to_string_lossy();
+        if !node.starts_with("video") {
+            continue;
+        }
+        let path = format!("/dev/{node}");
+        if !std::path::Path::new(&path).exists() {
+            continue;
+        }
+        let name = read_trimmed_optional(&sys.join("name"));
+        let index = read_trimmed_optional(&sys.join("index"))
+            .parse::<u32>()
+            .unwrap_or(0);
+        let capture = index == 0 && !name.to_ascii_lowercase().contains("metadata");
+        out.push(json!({
+            "path": path,
+            "name": name,
+            "index": index,
+            "capture": capture,
+        }));
+    }
+    out.sort_by(|a, b| {
+        a.get("path")
+            .and_then(|v| v.as_str())
+            .cmp(&b.get("path").and_then(|v| v.as_str()))
+    });
+    out
+}
+
+fn preferred_capture_path(devices: &[serde_json::Value]) -> String {
+    let physical = devices.iter().find(|d| {
+        d.get("capture").and_then(|v| v.as_bool()) == Some(true)
+            && !d
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .contains("shared")
+    });
+    physical
+        .or_else(|| {
+            devices
+                .iter()
+                .find(|d| d.get("capture").and_then(|v| v.as_bool()) == Some(true))
+        })
+        .and_then(|d| d.get("path").and_then(|v| v.as_str()))
+        .unwrap_or("")
+        .to_string()
+}
+
 async fn handle_camera_probe() -> ActionResp {
+    let devices = list_v4l_capture_devices();
+    let preferred = preferred_capture_path(&devices);
     let video0 = std::path::Path::new("/dev/video0").exists();
     let stream_up = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(2))
@@ -548,10 +634,64 @@ async fn handle_camera_probe() -> ActionResp {
             "video0": video0,
             "brio_usb": brio,
             "mjpeg_stream": stream_up,
-            "device": if video0 { "/dev/video0" } else { "" },
-            "engine": if stream_up || video0 { "Connected" } else { "Disconnected" }
+            "device": preferred,
+            "devices": devices,
+            "engine": if stream_up || !preferred.is_empty() { "Connected" } else { "Disconnected" }
         })),
     )
+}
+
+async fn handle_camera_select(args: &Value) -> ActionResp {
+    let device = args
+        .get("device")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    if device.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "device required" })),
+        );
+    }
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+    {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": format!("camera client: {err}") })),
+            );
+        }
+    };
+    match crate::vision::cam_post(&client, "http://127.0.0.1:8765/stream/camera.device")
+        .json(&json!({ "device": device }))
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status();
+            match resp.json::<Value>().await {
+                Ok(body) => {
+                    let code = if status.is_success() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::BAD_REQUEST
+                    };
+                    (code, Json(body))
+                }
+                Err(err) => (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({ "ok": false, "error": format!("camera select json: {err}") })),
+                ),
+            }
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": format!("camera select: {err}") })),
+        ),
+    }
 }
 
 async fn handle_memory_ops(state: &MobileState, action: &str, args: &Value) -> ActionResp {

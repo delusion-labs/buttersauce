@@ -10,6 +10,8 @@ use tracing::warn;
 
 const LOCAL_COLD_LOAD_BUDGET_MS: u64 = 45_000;
 const LOCAL_MAX_TIMEOUT_MS: u64 = 90_000;
+const GPU_THROTTLE_WAIT_MS: u64 = 20_000;
+const GPU_THROTTLE_POLL_MS: u64 = 200;
 
 static WARMED_LOCAL_MODELS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static LOCAL_WARMUP_STATUS: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
@@ -242,9 +244,20 @@ fn provider_timeout(ep: &ProviderEndpoint) -> Duration {
     Duration::from_millis(ms)
 }
 
+pub(super) fn qwen14_fits_sample(free_mb: u32, used_mb: u32, total_mb: u32) -> bool {
+    const QWEN14_MB: u32 = 9_500;
+    const FLOOR_MB: u32 = 1_536;
+    let resident = total_mb >= 12_000 && used_mb >= 8_500;
+    if resident {
+        free_mb >= FLOOR_MB
+    } else {
+        free_mb >= QWEN14_MB + FLOOR_MB
+    }
+}
+
 fn qwen14_fits_gpu() -> bool {
     let gpu = crate::world::sample_gpu_sync();
-    gpu.mem_free_mb >= 9_500 || (gpu.mem_total_mb >= 12_000 && gpu.mem_used_mb >= 8_500)
+    qwen14_fits_sample(gpu.mem_free_mb, gpu.mem_used_mb, gpu.mem_total_mb)
 }
 
 fn prioritize_tool_candidates(
@@ -860,16 +873,11 @@ fn find_sentence_boundary(buf: &str) -> Option<usize> {
 }
 
 impl ProviderPool {
-    /// Chat with failover across tier. Chaos: BUTTERSAUCE_CHAOS_429=groq,plugsky
-    pub async fn chat(
+    fn collect_chat_candidates(
         &self,
         tier: Tier,
-        prompt: &str,
-        system: Option<&str>,
-        max_tokens: u32,
-        force_json: bool,
-    ) -> Result<ChatResult, String> {
-        let throttled = self.gpu_throttled();
+        throttled: bool,
+    ) -> Vec<std::sync::Arc<super::ProviderEndpoint>> {
         let all_eps = self.all_endpoints();
         let mut primary: Vec<_> = all_eps
             .iter()
@@ -909,8 +917,48 @@ impl ProviderPool {
                 candidates.sort_by_key(|e| e.priority);
             }
         }
+        candidates
+    }
+
+    fn has_local_chat_endpoint(&self, tier: Tier) -> bool {
+        let fallback_tier = match tier {
+            Tier::FastVoice => Some(Tier::DeepReasoning),
+            Tier::DeepReasoning => Some(Tier::FastVoice),
+            Tier::Embedding | Tier::Vision => None,
+        };
+        self.all_endpoints().iter().any(|e| {
+            e.is_local_gpu && (e.tier == tier || fallback_tier.is_some_and(|ft| e.tier == ft))
+        })
+    }
+
+    async fn wait_for_gpu_throttle_clear(&self) {
+        let deadline = Instant::now() + Duration::from_millis(GPU_THROTTLE_WAIT_MS);
+        while self.gpu_throttled() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(GPU_THROTTLE_POLL_MS)).await;
+        }
+    }
+
+    /// Chat with failover across tier. Chaos: BUTTERSAUCE_CHAOS_429=groq,plugsky
+    pub async fn chat(
+        &self,
+        tier: Tier,
+        prompt: &str,
+        system: Option<&str>,
+        max_tokens: u32,
+        force_json: bool,
+    ) -> Result<ChatResult, String> {
+        let mut throttled = self.gpu_throttled();
+        let mut candidates = self.collect_chat_candidates(tier, throttled);
+        if candidates.is_empty() && throttled && self.has_local_chat_endpoint(tier) {
+            self.wait_for_gpu_throttle_clear().await;
+            throttled = self.gpu_throttled();
+            candidates = self.collect_chat_candidates(tier, throttled);
+        }
 
         if candidates.is_empty() {
+            if throttled && self.has_local_chat_endpoint(tier) {
+                return Err("local inference denied: GPU throttled".into());
+            }
             return Err("No healthy endpoints in tier".into());
         }
 
@@ -1161,13 +1209,29 @@ impl ProviderPool {
     {
         use futures::StreamExt;
 
-        let throttled = self.gpu_throttled();
-        let ep = self
+        let mut throttled = self.gpu_throttled();
+        let mut ep = self
             .endpoints
             .iter()
             .find(|e| e.tier == tier && e.is_available(throttled) && e.openai_compat)
-            .cloned()
-            .ok_or_else(|| "no stream endpoint".to_string())?;
+            .cloned();
+        if ep.is_none() && throttled && self.endpoints.iter().any(|e| e.is_local_gpu && e.tier == tier)
+        {
+            self.wait_for_gpu_throttle_clear().await;
+            throttled = self.gpu_throttled();
+            ep = self
+                .endpoints
+                .iter()
+                .find(|e| e.tier == tier && e.is_available(throttled) && e.openai_compat)
+                .cloned();
+        }
+        let ep = ep.ok_or_else(|| {
+            if throttled {
+                "local inference denied: GPU throttled".to_string()
+            } else {
+                "no stream endpoint".to_string()
+            }
+        })?;
         let _local_permit = if ep.is_local_gpu {
             Some(admit_local_inference(&self.client, &ep.base_url, &ep.model).await?)
         } else {
@@ -1316,48 +1380,67 @@ impl ProviderPool {
         max_tokens: u32,
         tool_choice: &str,
     ) -> Result<ToolChatOutcome, String> {
-        let throttled = self.gpu_throttled();
+        let mut throttled = self.gpu_throttled();
         let needs_tools = !tools.is_empty();
-        let mut candidates: Vec<_> = self
-            .endpoints
-            .iter()
-            .filter(|e| {
-                e.tier == tier
-                    && e.is_available(throttled)
-                    && e.openai_compat
-                    && (!needs_tools || e.supports_tools())
-                    && !e.model.contains("bolt-e4b")
-            })
-            .cloned()
-            .collect();
-        candidates.sort_by_key(|e| e.priority);
-        let fallback_tier = match tier {
-            Tier::FastVoice => Tier::DeepReasoning,
-            _ => Tier::FastVoice,
+        let collect_tools = |throttled_flag: bool| {
+            let mut candidates: Vec<_> = self
+                .endpoints
+                .iter()
+                .filter(|e| {
+                    e.tier == tier
+                        && e.is_available(throttled_flag)
+                        && e.openai_compat
+                        && (!needs_tools || e.supports_tools())
+                        && !e.model.contains("bolt-e4b")
+                })
+                .cloned()
+                .collect();
+            candidates.sort_by_key(|e| e.priority);
+            let fallback_tier = match tier {
+                Tier::FastVoice => Tier::DeepReasoning,
+                _ => Tier::FastVoice,
+            };
+            let mut secondary: Vec<_> = self
+                .endpoints
+                .iter()
+                .filter(|e| {
+                    e.tier == fallback_tier
+                        && e.is_available(throttled_flag)
+                        && e.openai_compat
+                        && (!needs_tools || e.supports_tools())
+                        && !e.model.contains("bolt-e4b")
+                })
+                .cloned()
+                .collect();
+            secondary.sort_by_key(|e| e.priority);
+            candidates.extend(secondary);
+            prioritize_tool_candidates(needs_tools, &mut candidates);
+            candidates
         };
-        let mut secondary: Vec<_> = self
-            .endpoints
-            .iter()
-            .filter(|e| {
-                e.tier == fallback_tier
-                    && e.is_available(throttled)
-                    && e.openai_compat
-                    && (!needs_tools || e.supports_tools())
-                    && !e.model.contains("bolt-e4b")
-            })
-            .cloned()
-            .collect();
-        secondary.sort_by_key(|e| e.priority);
-        candidates.extend(secondary);
-        prioritize_tool_candidates(needs_tools, &mut candidates);
+        let mut candidates = collect_tools(throttled);
+        if candidates.is_empty()
+            && throttled
+            && self.endpoints.iter().any(|e| e.is_local_gpu && e.openai_compat)
+        {
+            self.wait_for_gpu_throttle_clear().await;
+            throttled = self.gpu_throttled();
+            candidates = collect_tools(throttled);
+        }
 
         if candidates.is_empty() {
+            if throttled {
+                return Err("local inference denied: GPU throttled".into());
+            }
             return Err("No healthy tool-calling endpoints".into());
         }
 
         let mut last_err = String::new();
         let mut failed_attempts: Vec<ModelCallAttempt> = Vec::new();
         let chaos = chaos_429_env();
+        let fallback_tier = match tier {
+            Tier::FastVoice => Tier::DeepReasoning,
+            _ => Tier::FastVoice,
+        };
         let collect_active = |throttled_flag: bool| -> Vec<std::sync::Arc<ProviderEndpoint>> {
             let mut list: Vec<_> = self
                 .endpoints
@@ -1401,11 +1484,11 @@ impl ProviderPool {
                 .collect();
             loc.sort_by_key(|e| e.priority);
             if needs_tools {
-                let free_mb = crate::world::sample_gpu_sync().mem_free_mb;
+                let qwen_ok = qwen14_fits_gpu();
                 loc.sort_by_key(|e| {
                     let qwen14 = e.model.contains("qwen2.5:14b");
                     let llama_small = e.model.contains("llama3.2");
-                    if qwen14 && free_mb >= 9_500 {
+                    if qwen14 && qwen_ok {
                         0u8
                     } else if llama_small {
                         8u8
@@ -1417,7 +1500,7 @@ impl ProviderPool {
                 });
                 loc.retain(|e| {
                     if e.model.contains("qwen2.5:14b") {
-                        free_mb >= 9_500
+                        qwen_ok
                     } else {
                         true
                     }

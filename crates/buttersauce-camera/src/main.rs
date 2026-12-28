@@ -1,6 +1,6 @@
 //! Live Brio MJPEG HTTP server + rolling frame buffer & real motion telemetry.
 //! Serves:
-//!   GET /stream/camera.mjpeg  — live multipart MJPEG from /dev/video0
+//!   GET /stream/camera.mjpeg  — live multipart MJPEG from the selected V4L device
 //!   GET /stream/camera.jpg    — latest single JPEG
 //!   GET /stream/burst.json    — chronological multi-frame burst + motion telemetry for VLM action tracking
 //!   GET /stream/camera.info   — JSON probe (modes, fps_actual, motion_pct, activity, live)
@@ -12,7 +12,7 @@ use std::io::Cursor;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -114,7 +114,7 @@ const GRID_H: usize = 18;
 struct Args {
     #[arg(long, env = "BUTTERSAUCE_CAMERA_BIND", default_value = "127.0.0.1:8765")]
     bind: String,
-    #[arg(long, env = "BUTTERSAUCE_LOOK_DEVICE", default_value = "/dev/video0")]
+    #[arg(long, env = "BUTTERSAUCE_LOOK_DEVICE", default_value = "auto")]
     device: PathBuf,
     #[arg(long, env = "BUTTERSAUCE_CAMERA_SIZE", default_value = "1280x720")]
     size: String,
@@ -275,7 +275,8 @@ impl FrameRing {
 
 #[derive(Clone)]
 struct AppState {
-    device: PathBuf,
+    device: Arc<RwLock<PathBuf>>,
+    device_gen: Arc<AtomicU64>,
     size: String,
     fps: u32,
     live: Arc<AtomicBool>,
@@ -283,6 +284,97 @@ struct AppState {
     ring: Arc<RwLock<FrameRing>>,
     last_error: Arc<RwLock<Option<String>>>,
     bus_secret: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct V4lDevice {
+    path: PathBuf,
+    name: String,
+    index: u32,
+    capture: bool,
+}
+
+fn read_trimmed(path: &Path) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(v) => v.trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn list_v4l_devices() -> Vec<V4lDevice> {
+    let mut out = Vec::new();
+    let rd = match std::fs::read_dir("/sys/class/video4linux") {
+        Ok(rd) => rd,
+        Err(err) => {
+            tracing::debug!(%err, "could not enumerate /sys/class/video4linux");
+            return out;
+        }
+    };
+    for entry in rd.flatten() {
+        let sys = entry.path();
+        let node = entry.file_name();
+        let node = node.to_string_lossy();
+        if !node.starts_with("video") {
+            continue;
+        }
+        let path = PathBuf::from("/dev").join(node.as_ref());
+        if !path.exists() {
+            continue;
+        }
+        let name = read_trimmed(&sys.join("name"));
+        let index = read_trimmed(&sys.join("index")).parse::<u32>().unwrap_or(0);
+        let low = name.to_ascii_lowercase();
+        let metadata = index > 0 || low.contains("metadata");
+        out.push(V4lDevice {
+            path,
+            name,
+            index,
+            capture: !metadata,
+        });
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+fn device_is_virtual(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.contains("shared") || low.contains("loopback") || low.contains("dummy")
+}
+
+fn pick_capture_device(devices: &[V4lDevice]) -> Option<PathBuf> {
+    devices
+        .iter()
+        .find(|d| d.capture && !device_is_virtual(&d.name))
+        .or_else(|| devices.iter().find(|d| d.capture))
+        .map(|d| d.path.clone())
+}
+
+fn resolve_look_device(requested: &Path) -> PathBuf {
+    let raw = requested.to_string_lossy();
+    if raw.trim().is_empty() || raw.eq_ignore_ascii_case("auto") {
+        let devices = list_v4l_devices();
+        if let Some(picked) = pick_capture_device(&devices) {
+            info!(device = %picked.display(), "auto-discovered camera capture device");
+            return picked;
+        }
+        warn!("camera auto-discovery found no capture device; falling back to /dev/video0");
+        return PathBuf::from("/dev/video0");
+    }
+    requested.to_path_buf()
+}
+
+fn devices_json(devices: &[V4lDevice]) -> Vec<serde_json::Value> {
+    devices
+        .iter()
+        .map(|d| {
+            json!({
+                "path": d.path.display().to_string(),
+                "name": d.name,
+                "index": d.index,
+                "capture": d.capture,
+            })
+        })
+        .collect()
 }
 
 fn next_camera_backoff_secs(attempt: u32) -> u64 {
@@ -303,7 +395,10 @@ fn classify_camera_error(
     if !device.exists() {
         return (
             "no_device",
-            format!("camera device {} not found (USB unplugged or unenumerated)", device.display()),
+            format!(
+                "camera device {} not found (USB unplugged or unenumerated)",
+                device.display()
+            ),
         );
     }
     if let Some(err) = last_err {
@@ -397,16 +492,20 @@ async fn main() {
         .init();
 
     let args = Args::parse();
+    let resolved = resolve_look_device(&args.device);
     let (tx, _) = broadcast::channel::<Bytes>(24);
     let live = Arc::new(AtomicBool::new(false));
     let ring = Arc::new(RwLock::new(FrameRing::new()));
     let last_error: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
+    let device = Arc::new(RwLock::new(resolved.clone()));
+    let device_gen = Arc::new(AtomicU64::new(1));
     let bus_secret = load_bus_secret();
     if bus_secret.is_empty() {
         warn!("BUTTERSAUCE_BUS_SECRET empty — /stream/* routes will return 503 until configured");
     }
     let state = AppState {
-        device: args.device.clone(),
+        device: Arc::clone(&device),
+        device_gen: Arc::clone(&device_gen),
         size: args.size.clone(),
         fps: args.fps,
         live: Arc::clone(&live),
@@ -417,7 +516,8 @@ async fn main() {
     };
 
     {
-        let device = args.device.clone();
+        let device = Arc::clone(&device);
+        let device_gen = Arc::clone(&device_gen);
         let size = args.size.clone();
         let fps = args.fps;
         let live = Arc::clone(&live);
@@ -432,19 +532,32 @@ async fn main() {
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                     continue;
                 }
-                if !device.exists() {
+                let current = device.read().await.clone();
+                let gen = device_gen.load(Ordering::SeqCst);
+                if !current.exists() {
                     live.store(false, Ordering::SeqCst);
                     {
                         let mut g = last_error.write().await;
-                        *g = Some(format!("device {} missing", device.display()));
+                        *g = Some(format!("device {} missing", current.display()));
                     }
                     let wait = next_camera_backoff_secs(fail_streak);
                     fail_streak = fail_streak.saturating_add(1);
-                    warn!(path = %device.display(), backoff_secs = wait, "camera device missing — waiting for hot-replug");
+                    warn!(path = %current.display(), backoff_secs = wait, "camera device missing — waiting for hot-replug");
                     tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
                     continue;
                 }
-                match run_ffmpeg_loop(&device, &size, fps, &tx, &live, &ring).await {
+                match run_ffmpeg_loop(FfmpegLoop {
+                    device: &current,
+                    size: &size,
+                    fps,
+                    tx: &tx,
+                    live: &live,
+                    ring: &ring,
+                    device_gen: &device_gen,
+                    expected_gen: gen,
+                })
+                .await
+                {
                     Ok(()) => {
                         fail_streak = 0;
                         let mut g = last_error.write().await;
@@ -492,6 +605,7 @@ async fn main() {
         .route("/stream/camera.jpg", get(jpeg_handler))
         .route("/stream/burst.json", get(burst_handler))
         .route("/stream/camera.info", get(info_handler))
+        .route("/stream/camera.device", post(select_device_handler))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             stream_auth,
@@ -506,7 +620,7 @@ async fn main() {
     let addrs = loopback_binds(&args.bind);
     info!(
         ?addrs,
-        device = %args.device.display(),
+        device = %resolved.display(),
         size = %args.size,
         "buttersauce-camera listening"
     );
@@ -550,14 +664,28 @@ fn loopback_binds(bind: &str) -> Vec<SocketAddr> {
     }
 }
 
-async fn run_ffmpeg_loop(
-    device: &Path,
-    size: &str,
+struct FfmpegLoop<'a> {
+    device: &'a Path,
+    size: &'a str,
     fps: u32,
-    tx: &broadcast::Sender<Bytes>,
-    live: &AtomicBool,
-    ring: &RwLock<FrameRing>,
-) -> Result<(), String> {
+    tx: &'a broadcast::Sender<Bytes>,
+    live: &'a AtomicBool,
+    ring: &'a RwLock<FrameRing>,
+    device_gen: &'a AtomicU64,
+    expected_gen: u64,
+}
+
+async fn run_ffmpeg_loop(args: FfmpegLoop<'_>) -> Result<(), String> {
+    let FfmpegLoop {
+        device,
+        size,
+        fps,
+        tx,
+        live,
+        ring,
+        device_gen,
+        expected_gen,
+    } = args;
     let fps_str = fps.to_string();
     let dev_str = device.display().to_string();
     let mut child = buttersauce_sandbox::spawn_async(
@@ -629,6 +757,16 @@ async fn run_ffmpeg_loop(
         }
         if last_hb_check.elapsed() >= std::time::Duration::from_millis(500) {
             last_hb_check = std::time::Instant::now();
+            if device_gen.load(Ordering::SeqCst) != expected_gen {
+                live.store(false, Ordering::SeqCst);
+                if let Err(err) = child.kill().await {
+                    warn!(%err, "camera ffmpeg kill after device switch failed");
+                }
+                if let Err(err) = child.wait().await {
+                    warn!(%err, "camera ffmpeg reap after device switch failed");
+                }
+                return Ok(());
+            }
             if hive_heartbeat_fresh() {
                 hb_misses = 0;
             } else {
@@ -839,8 +977,10 @@ async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
         Vec::new()
     };
     let last_err = state.last_error.read().await.clone();
+    let current_device = state.device.read().await.clone();
+    let devices = list_v4l_devices();
     let (error_kind, error_detail) =
-        classify_camera_error(&state.device, last_err.as_deref(), hive_heartbeat_fresh());
+        classify_camera_error(&current_device, last_err.as_deref(), hive_heartbeat_fresh());
     Json(json!({
         "ok": true,
         "service": "buttersauce-camera",
@@ -848,7 +988,8 @@ async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
         "live": live,
         "error_kind": if live { "ok" } else { error_kind },
         "error_detail": if live { "" } else { error_detail.as_str() },
-        "device": state.device.display().to_string(),
+        "device": current_device.display().to_string(),
+        "devices": devices_json(&devices),
         "brio": brio,
         "mode": if h >= 1080 { "1080p" } else { "720p" },
         "width": w,
@@ -877,6 +1018,60 @@ async fn info_handler(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 use serde_json::Value;
+
+#[derive(Deserialize)]
+struct SelectDeviceBody {
+    device: String,
+}
+
+async fn select_device_handler(
+    State(state): State<AppState>,
+    Json(body): Json<SelectDeviceBody>,
+) -> impl IntoResponse {
+    let requested = body.device.trim();
+    if requested.is_empty() || requested.contains("..") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"ok": false, "error": "device path required"})),
+        )
+            .into_response();
+    }
+    let devices = list_v4l_devices();
+    let resolved = if requested.eq_ignore_ascii_case("auto") {
+        match pick_capture_device(&devices) {
+            Some(p) => p,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"ok": false, "error": "no capture device discovered"})),
+                )
+                    .into_response();
+            }
+        }
+    } else {
+        PathBuf::from(requested)
+    };
+    let allowed = devices.iter().any(|d| d.path == resolved && d.capture);
+    if !allowed {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"ok": false, "error": "device is not a discovered capture node"})),
+        )
+            .into_response();
+    }
+    {
+        let mut guard = state.device.write().await;
+        *guard = resolved.clone();
+    }
+    state.device_gen.fetch_add(1, Ordering::SeqCst);
+    info!(device = %resolved.display(), "camera capture device switched");
+    Json(json!({
+        "ok": true,
+        "device": resolved.display().to_string(),
+        "devices": devices_json(&devices),
+    }))
+    .into_response()
+}
 
 #[derive(Deserialize)]
 struct BurstQuery {
@@ -1016,7 +1211,8 @@ async fn jpeg_handler(State(state): State<AppState>) -> Response {
 }
 
 async fn mjpeg_handler(State(state): State<AppState>) -> Response {
-    if !state.device.exists() {
+    let current = state.device.read().await.clone();
+    if !current.exists() {
         return (StatusCode::SERVICE_UNAVAILABLE, "camera device missing").into_response();
     }
     let initial = state.ring.read().await.latest().map(|f| f.jpeg.clone());
@@ -1137,7 +1333,8 @@ mod tests {
         async fn get_status_line(secret: &str, auth_header: Option<&str>) -> String {
             let (tx, _) = broadcast::channel::<Bytes>(4);
             let st = super::AppState {
-                device: PathBuf::from("/dev/null"),
+                device: Arc::new(RwLock::new(PathBuf::from("/dev/null"))),
+                device_gen: Arc::new(std::sync::atomic::AtomicU64::new(1)),
                 size: "1280x720".into(),
                 fps: 24,
                 live: Arc::new(AtomicBool::new(false)),
@@ -1234,5 +1431,35 @@ mod tests {
 
         let (k4, _) = super::classify_camera_error(existing, Some("Device or resource busy"), true);
         assert_eq!(k4, "device_busy");
+    }
+
+    #[test]
+    fn auto_discovery_prefers_physical_capture_nodes() {
+        let devices = vec![
+            super::V4lDevice {
+                path: std::path::PathBuf::from("/dev/video10"),
+                name: "BRIO Shared".into(),
+                index: 0,
+                capture: true,
+            },
+            super::V4lDevice {
+                path: std::path::PathBuf::from("/dev/video1"),
+                name: "Logitech BRIO".into(),
+                index: 1,
+                capture: false,
+            },
+            super::V4lDevice {
+                path: std::path::PathBuf::from("/dev/video0"),
+                name: "Logitech BRIO".into(),
+                index: 0,
+                capture: true,
+            },
+        ];
+        let picked = super::pick_capture_device(&devices).expect("capture device");
+        assert_eq!(picked, std::path::PathBuf::from("/dev/video0"));
+        assert_eq!(
+            super::resolve_look_device(std::path::Path::new("/dev/video10")),
+            std::path::PathBuf::from("/dev/video10")
+        );
     }
 }

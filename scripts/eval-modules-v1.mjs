@@ -220,6 +220,7 @@ class IsolatedHive {
       BUTTERSAUCE_BUS_SECRET: this.secret,
       BUTTERSAUCE_LOCAL_ONLY: localOnly ? "1" : "0",
       BUTTERSAUCE_MODELS_TOML: path.join(REPO_ROOT, "models.toml"),
+      BUTTERSAUCE_MANAGE_HOST_CAMERA: "0",
       DBUS_SESSION_BUS_ADDRESS: "",
     };
     this.proc = spawn(HIVE_BIN, [], {
@@ -271,7 +272,7 @@ class IsolatedHive {
     await this.start(localOnly);
   }
 
-  cleanup() {
+  cleanup(keepLogDir = null) {
     if (this.proc) {
       try {
         process.kill(-this.proc.pid, "SIGKILL");
@@ -279,6 +280,11 @@ class IsolatedHive {
         // ignore
       }
       this.proc = null;
+    }
+    const logSrc = path.join(this.tmpDir, "hive.log");
+    if (keepLogDir && fs.existsSync(logSrc)) {
+      fs.mkdirSync(keepLogDir, { recursive: true });
+      fs.copyFileSync(logSrc, path.join(keepLogDir, "hive.log"));
     }
     fs.rmSync(this.tmpDir, { recursive: true, force: true });
   }
@@ -550,9 +556,26 @@ function buildTasks() {
     assertCond(r.status === 200 && r.json?.turn_id, `HTTP ${r.status} ${r.text}`);
     const det = await ctx.hive.api("GET", `/api/hive/turn-log/${r.json.turn_id}`);
     assertCond(det.status === 200, `turn detail HTTP ${det.status}`);
-    const wall = Number(det.json?.turn?.duration_ms ?? 0);
-    assertCond(Number.isFinite(wall) && wall >= 0, "invalid wall_ms");
-    return { turn_id: r.json.turn_id, wall_ms: wall, model_calls: (det.json?.model_calls || []).length };
+    const turn = det.json?.turn || {};
+    const wall = Number(turn.elapsed_ms ?? 0);
+    const modelCalls = Array.isArray(turn.model_calls) ? turn.model_calls : [];
+    const toolCalls = Array.isArray(turn.tool_calls) ? turn.tool_calls : [];
+    const modelsMs = modelCalls.reduce((sum, c) => sum + Number(c.duration_ms || 0), 0);
+    const toolsMs = toolCalls.reduce((sum, c) => sum + Number(c.duration_ms || 0), 0);
+    assertCond(Number.isFinite(wall) && wall > 0, `invalid elapsed_ms: ${turn.elapsed_ms}`);
+    assertCond(modelCalls.length >= 1, `expected >=1 model_call, got ${modelCalls.length}`);
+    assertCond(
+      modelsMs + toolsMs <= wall,
+      `latency accounting overflow: models ${modelsMs} + tools ${toolsMs} > wall ${wall}`
+    );
+    return {
+      turn_id: r.json.turn_id,
+      wall_ms: wall,
+      models_ms: modelsMs,
+      tools_ms: toolsMs,
+      overhead_ms: wall - modelsMs - toolsMs,
+      model_calls: modelCalls.length,
+    };
   });
 
   add("ACT-03", "activity", "LIVE_GIT_FS", "5 rapid mixed burst autonomy/audit turns strictly ordered, zero dup IDs", async (ctx) => {
@@ -1591,7 +1614,7 @@ async function main() {
     } catch {
       // ignore
     }
-    hive.cleanup();
+    hive.cleanup(opts.outDir);
   };
   process.on("SIGINT", () => {
     cleanup();
