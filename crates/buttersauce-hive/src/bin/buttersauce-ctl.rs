@@ -121,6 +121,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Verify the optional Voice Bundle (buttersauce-audio binary, CUDA linkage, pinned SHA-256 weights, PipeWire mic, voiceprints)
+    VoiceDoctor {
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
     Ping,
     Status,
     Recent {
@@ -321,6 +327,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 print_burn_test_human(&report);
+            }
+            if !report.ok {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        Cmd::VoiceDoctor { json } => {
+            let report = run_voice_doctor_checks().await;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_voice_doctor_human(&report);
             }
             if !report.ok {
                 std::process::exit(1);
@@ -792,6 +810,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Cmd::Doctor { .. }
         | Cmd::BurnTest { .. }
+        | Cmd::VoiceDoctor { .. }
         | Cmd::LiveProof { .. }
         | Cmd::VoiceProof { .. }
         | Cmd::ResearchProof { .. } => {}
@@ -1747,6 +1766,66 @@ async fn run_doctor_checks() -> DoctorReport {
         },
     });
 
+    // Optional companion phantom-token broker (`buttersauce-vault` / `bsv`)
+    match buttersauce_sandbox::resolve_allowed_bin("bsv") {
+        Ok(bsv_path) => match buttersauce_sandbox::run_async("bsv", &["status", "--json"]).await {
+            Ok(out) if out.success => {
+                let parsed: Option<serde_json::Value> = serde_json::from_str(out.stdout.trim()).ok();
+                let ver = parsed
+                    .as_ref()
+                    .and_then(|v| v.get("version"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
+                let status_s = parsed
+                    .as_ref()
+                    .and_then(|v| v.get("status"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
+                let unlocked = parsed
+                    .as_ref()
+                    .and_then(|v| v.get("unlocked"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                checks.push(DoctorCheck {
+                    id: "vault_companion",
+                    required: false,
+                    status: if status_s == "running" { "pass" } else { "warn" },
+                    detail: format!(
+                        "buttersauce-vaultd v{ver} ({status_s}, {}) via {}",
+                        if unlocked { "unlocked" } else { "locked" },
+                        bsv_path.display()
+                    ),
+                    fix_hint: if unlocked {
+                        None
+                    } else {
+                        Some("Run `bsv unlock` to enable phantom-token brokering".into())
+                    },
+                });
+            }
+            Ok(out) => checks.push(DoctorCheck {
+                id: "vault_companion",
+                required: false,
+                status: "warn",
+                detail: format!("bsv present at {} but status failed: {}", bsv_path.display(), out.stderr.trim()),
+                fix_hint: Some("Start buttersauce-vaultd or run `bsv init`".into()),
+            }),
+            Err(err) => checks.push(DoctorCheck {
+                id: "vault_companion",
+                required: false,
+                status: "warn",
+                detail: format!("bsv probe failed: {err}"),
+                fix_hint: None,
+            }),
+        },
+        Err(_) => checks.push(DoctorCheck {
+            id: "vault_companion",
+            required: false,
+            status: "warn",
+            detail: "buttersauce-vault (`bsv`) not installed — using built-in Linux Secret Service Key Vault".into(),
+            fix_hint: Some("Install companion `buttersauce-vault` for phantom-token proxying and tripwire PID-tree kills".into()),
+        }),
+    }
+
     let ok = evaluate_doctor_ok(&checks);
     DoctorReport {
         ok,
@@ -1941,6 +2020,285 @@ fn print_burn_test_human(report: &BurnTestReport) {
     for c in &report.checks {
         let tag = if c.blocked { "BLOCKED" } else { "FAILED " };
         println!("  [{tag}] {:<32} ({} ms) {}", c.name, c.ms, c.detail);
+    }
+}
+
+const VOICE_WEIGHT_MANIFEST: &[(&str, &str)] = &[
+    (
+        "silero_vad.onnx",
+        "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+    ),
+    (
+        "aasist.onnx",
+        "130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1",
+    ),
+    (
+        "speaker_ecapa.onnx",
+        "77db011106e63942d0e90a3d67c93438650e9be65b44a75f8730f4477e547394",
+    ),
+    (
+        "piper/en_GB-alan-medium.onnx",
+        "0a309668932205e762801f1efc2736cd4b0120329622adf62be09e56339d3330",
+    ),
+    (
+        "piper/en_GB-alan-medium.onnx.json",
+        "c0f0d124e5895c00e7c03b35dcc8287f319a6998a365b182deb5c8e752ee8c1e",
+    ),
+    (
+        "whisper/ggml-large-v3-turbo-q5_0.bin",
+        "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+    ),
+];
+
+#[derive(Debug, serde::Serialize)]
+struct VoiceDoctorReport {
+    ok: bool,
+    buttersauce_root: String,
+    weights_verified: usize,
+    weights_total: usize,
+    checks: Vec<DoctorCheck>,
+}
+
+fn elf_links_cuda(path: &std::path::Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut ehdr = [0u8; 64];
+    if f.read_exact(&mut ehdr).is_err() {
+        return false;
+    }
+    // ELF64 little-endian magic check
+    if &ehdr[0..4] != b"\x7fELF" || ehdr[4] != 2 || ehdr[5] != 1 {
+        return false;
+    }
+    let e_shoff = u64::from_le_bytes(ehdr[40..48].try_into().unwrap_or([0; 8]));
+    let e_shentsize = u16::from_le_bytes(ehdr[58..60].try_into().unwrap_or([0; 2])) as u64;
+    let e_shnum = u16::from_le_bytes(ehdr[60..62].try_into().unwrap_or([0; 2])) as u64;
+    if e_shoff == 0 || e_shentsize < 64 || e_shnum == 0 || e_shnum > 4096 {
+        return false;
+    }
+
+    let mut dynstr_idx: Option<u64> = None;
+    let mut shdr = [0u8; 64];
+    for idx in 0..e_shnum {
+        if f.seek(SeekFrom::Start(e_shoff + idx * e_shentsize)).is_err() {
+            return false;
+        }
+        if f.read_exact(&mut shdr).is_err() {
+            return false;
+        }
+        let sh_type = u32::from_le_bytes(shdr[4..8].try_into().unwrap_or([0; 4]));
+        if sh_type == 6 {
+            // SHT_DYNAMIC -> sh_link points to .dynstr
+            let sh_link = u32::from_le_bytes(shdr[40..44].try_into().unwrap_or([0; 4])) as u64;
+            if sh_link < e_shnum {
+                dynstr_idx = Some(sh_link);
+            }
+            break;
+        }
+    }
+    let Some(str_idx) = dynstr_idx else {
+        return false;
+    };
+    if f.seek(SeekFrom::Start(e_shoff + str_idx * e_shentsize))
+        .is_err()
+        || f.read_exact(&mut shdr).is_err()
+    {
+        return false;
+    }
+    let str_off = u64::from_le_bytes(shdr[24..32].try_into().unwrap_or([0; 8]));
+    let str_size = u64::from_le_bytes(shdr[32..40].try_into().unwrap_or([0; 8]));
+    if str_size == 0 || str_size > 16 * 1024 * 1024 {
+        return false;
+    }
+    if f.seek(SeekFrom::Start(str_off)).is_err() {
+        return false;
+    }
+    let mut buf = vec![0u8; str_size as usize];
+    if f.read_exact(&mut buf).is_err() {
+        return false;
+    }
+    buf.split(|&b| b == 0).any(|entry| {
+        let s = std::str::from_utf8(entry).unwrap_or("");
+        s.starts_with("libcublas.so") || s.starts_with("libcudart.so")
+    })
+}
+
+fn sha256_file_hex(path: &std::path::Path) -> Option<String> {
+    let out = buttersauce_sandbox::run("sha256sum", &[&path.display().to_string()]).ok()?;
+    if !out.success {
+        return None;
+    }
+    out.stdout
+        .split_whitespace()
+        .next()
+        .map(|s| s.to_ascii_lowercase())
+}
+
+async fn run_voice_doctor_checks() -> VoiceDoctorReport {
+    let root = resolve_doctor_root();
+    let models_dir = std::env::var("BUTTERSAUCE_MODELS_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("models"));
+    let mut checks = Vec::new();
+
+    // 1. Check buttersauce-audio release binary + CUDA linkage
+    let audio_candidates = [
+        root.join("target/release/buttersauce-audio"),
+        root.join("bin/buttersauce-audio"),
+        std::path::PathBuf::from("/opt/buttersauce/bin/buttersauce-audio"),
+    ];
+    let found_audio = audio_candidates.into_iter().find(|p| p.is_file());
+    match found_audio {
+        Some(bin) => {
+            let cuda_linked = elf_links_cuda(&bin);
+            checks.push(DoctorCheck {
+                id: "audio_binary",
+                required: true,
+                status: "pass",
+                detail: format!(
+                    "{} present ({})",
+                    bin.display(),
+                    if cuda_linked { "CUDA linked" } else { "CPU build" }
+                ),
+                fix_hint: if cuda_linked {
+                    None
+                } else {
+                    Some("Rebuild with CUDA for low-CPU Whisper: cargo build --release -p buttersauce-audio --features cuda".into())
+                },
+            });
+        }
+        None => checks.push(DoctorCheck {
+            id: "audio_binary",
+            required: true,
+            status: "fail",
+            detail: "buttersauce-audio binary not installed (slim Core omits voice daemon)".into(),
+            fix_hint: Some("Install `buttersauce-voice` add-on or build: cargo build --release -p buttersauce-audio --features cuda".into()),
+        }),
+    }
+
+    // 2. Verify all 6 pinned SHA-256 voice weights
+    let mut verified = 0usize;
+    let mut missing = Vec::new();
+    let mut mismatched = Vec::new();
+    for (rel, expected_sha) in VOICE_WEIGHT_MANIFEST {
+        let p = models_dir.join(rel);
+        if !p.is_file() {
+            missing.push((*rel).to_string());
+            continue;
+        }
+        match sha256_file_hex(&p) {
+            Some(ref got) if got == expected_sha => verified += 1,
+            Some(_) => mismatched.push((*rel).to_string()),
+            None => missing.push((*rel).to_string()),
+        }
+    }
+    let total = VOICE_WEIGHT_MANIFEST.len();
+    checks.push(DoctorCheck {
+        id: "voice_weights_sha256",
+        required: true,
+        status: if verified == total { "pass" } else { "fail" },
+        detail: if verified == total {
+            format!("{verified}/{total} pinned voice weights verified in {}", models_dir.display())
+        } else {
+            format!(
+                "{verified}/{total} verified (missing: {:?}, mismatch: {:?})",
+                missing, mismatched
+            )
+        },
+        fix_hint: if verified == total {
+            None
+        } else {
+            Some("Run `./scripts/fetch-voice-models.sh` to fetch & SHA-256 verify all voice weights".into())
+        },
+    });
+
+    // 3. Check PipeWire physical microphone (excluding .monitor loopback sinks)
+    let mic_sources: Vec<String> = buttersauce_sandbox::run("pactl", &["list", "short", "sources"])
+        .map(|o| {
+            o.stdout
+                .lines()
+                .filter_map(|line| line.split('\t').nth(1))
+                .filter(|name| !name.contains(".monitor"))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    checks.push(DoctorCheck {
+        id: "physical_mic",
+        required: false,
+        status: if mic_sources.is_empty() { "warn" } else { "pass" },
+        detail: if mic_sources.is_empty() {
+            "No non-monitor PipeWire microphone detected".into()
+        } else {
+            format!("{} physical mic source(s) available (first: {})", mic_sources.len(), mic_sources[0])
+        },
+        fix_hint: if mic_sources.is_empty() {
+            Some("Connect a microphone or set BUTTERSAUCE_AUDIO_DEVICE=<pipewire-source>".into())
+        } else {
+            None
+        },
+    });
+
+    // 4. Check enrolled speaker voiceprints
+    let vp_path = root.join("data/voiceprints.json");
+    let speaker_count = std::fs::read_to_string(&vp_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("speakers")
+                .and_then(|s| s.as_object().map(|m| m.len()))
+                .or_else(|| v.as_object().map(|m| m.len()))
+        })
+        .unwrap_or(0);
+    checks.push(DoctorCheck {
+        id: "speaker_voiceprints",
+        required: false,
+        status: if speaker_count > 0 { "pass" } else { "warn" },
+        detail: if speaker_count > 0 {
+            format!("{speaker_count} enrolled speaker voiceprint(s) in {}", vp_path.display())
+        } else {
+            "No speaker voiceprints enrolled yet (open Studio -> Voice Enrollment)".into()
+        },
+        fix_hint: if speaker_count > 0 {
+            None
+        } else {
+            Some("Enroll your voice in Buttersauce Studio to lock voice commands to your voiceprint".into())
+        },
+    });
+
+    let ok = evaluate_doctor_ok(&checks);
+    VoiceDoctorReport {
+        ok,
+        buttersauce_root: root.display().to_string(),
+        weights_verified: verified,
+        weights_total: total,
+        checks,
+    }
+}
+
+fn print_voice_doctor_human(report: &VoiceDoctorReport) {
+    println!(
+        "BUTTERSAUCE Voice Doctor — {} ({}/{} pinned weights verified)",
+        if report.ok { "READY" } else { "INCOMPLETE" },
+        report.weights_verified,
+        report.weights_total
+    );
+    for c in &report.checks {
+        let tag = match c.status {
+            "pass" => "PASS",
+            "warn" => "WARN",
+            _ => "FAIL",
+        };
+        let req = if c.required { "required" } else { "optional" };
+        println!("  [{tag}] {:<24} ({req}) {}", c.id, c.detail);
+        if let Some(ref hint) = c.fix_hint {
+            println!("         fix: {hint}");
+        }
     }
 }
 

@@ -278,9 +278,182 @@ pub async fn list_keys_masked() -> Value {
     })
 }
 
+/// Parse read-only JSON output from `bsv status --json` (`buttersauce-vault` phantom-token broker).
+/// Extracts only non-secret operational posture; never returns credentials or raw tokens.
+pub fn parse_bsv_status_json(raw: &str) -> Result<Value, String> {
+    let v: Value =
+        serde_json::from_str(raw.trim()).map_err(|e| format!("invalid bsv status json: {e}"))?;
+    let daemon = v
+        .get("daemon")
+        .and_then(Value::as_str)
+        .unwrap_or("buttersauce-vaultd");
+    let status = v
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let version = v.get("version").and_then(Value::as_str).unwrap_or("unknown");
+    let initialized = v
+        .get("initialized")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let unlocked = v.get("unlocked").and_then(Value::as_bool).unwrap_or(false);
+    let bwrap_version = v
+        .pointer("/bubblewrap/version")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let bwrap_meets_floor = v
+        .pointer("/bubblewrap/meets_floor")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let audit_rows = v
+        .pointer("/audit/rows")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let audit_tip = v
+        .pointer("/audit/tip")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let license_tier = v
+        .pointer("/license/tier")
+        .and_then(Value::as_str)
+        .unwrap_or("Free");
+    let siem_enabled = v
+        .pointer("/siem/enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    Ok(json!({
+        "ok": true,
+        "installed": true,
+        "daemon": daemon,
+        "status": status,
+        "version": version,
+        "initialized": initialized,
+        "unlocked": unlocked,
+        "bubblewrap": {
+            "version": bwrap_version,
+            "meets_floor": bwrap_meets_floor,
+        },
+        "audit": {
+            "rows": audit_rows,
+            "tip_prefix": audit_tip.chars().take(12).collect::<String>(),
+        },
+        "license_tier": license_tier,
+        "siem_enabled": siem_enabled,
+    }))
+}
+
+/// Probe the companion `buttersauce-vault` (`bsv`) phantom-token broker strictly via `buttersauce-sandbox`.
+pub async fn probe_bsv_broker() -> Value {
+    let resolved = match buttersauce_sandbox::resolve_allowed_bin("bsv") {
+        Ok(p) => p,
+        Err(_) => {
+            return json!({
+                "ok": true,
+                "installed": false,
+                "status": "not_installed",
+                "detail": "Companion phantom-token broker (`bsv` / `buttersauce-vaultd`) is not installed.",
+                "fix": "Install buttersauce-vault (`bsv` + `buttersauce-vaultd`) for zero-secret phantom-token proxying and tripwire PID-tree kills.",
+            });
+        }
+    };
+    match buttersauce_sandbox::run_async("bsv", &["status", "--json"]).await {
+        Ok(out) if out.success => match parse_bsv_status_json(&out.stdout) {
+            Ok(mut parsed) => {
+                if let Some(obj) = parsed.as_object_mut() {
+                    obj.insert("binary_path".into(), json!(resolved.display().to_string()));
+                }
+                parsed
+            }
+            Err(err) => json!({
+                "ok": false,
+                "installed": true,
+                "binary_path": resolved.display().to_string(),
+                "status": "parse_error",
+                "detail": err,
+            }),
+        },
+        Ok(out) => json!({
+            "ok": false,
+            "installed": true,
+            "binary_path": resolved.display().to_string(),
+            "status": "unreachable",
+            "detail": out.stderr.trim().to_string(),
+        }),
+        Err(err) => json!({
+            "ok": false,
+            "installed": true,
+            "binary_path": resolved.display().to_string(),
+            "status": "error",
+            "detail": err,
+        }),
+    }
+}
+
+/// Execute `bsv drill` (offline phantom-token swap + tripwire kill drill) strictly via `buttersauce-sandbox`.
+pub async fn run_bsv_drill() -> Value {
+    if buttersauce_sandbox::resolve_allowed_bin("bsv").is_err() {
+        return json!({
+            "ok": false,
+            "installed": false,
+            "error": "buttersauce-vault (`bsv`) binary not installed",
+        });
+    }
+    let started = std::time::Instant::now();
+    match buttersauce_sandbox::run_async("bsv", &["drill"]).await {
+        Ok(out) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            let combined = if out.stdout.trim().is_empty() {
+                out.stderr.trim().to_string()
+            } else {
+                out.stdout.trim().to_string()
+            };
+            let snippet: String = combined.chars().take(1200).collect();
+            json!({
+                "ok": out.success,
+                "installed": true,
+                "exit_code": out.code,
+                "elapsed_ms": elapsed_ms,
+                "output": snippet,
+            })
+        }
+        Err(err) => json!({
+            "ok": false,
+            "installed": true,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "error": err,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_bsv_status_json_extracts_broker_state_without_secrets() {
+        let sample = r#"{
+            "audit": {"rows": 42, "tip": "abcdef0123456789abcdef0123456789"},
+            "bubblewrap": {"meets_floor": true, "version": "0.12.0"},
+            "daemon": "buttersauce-vaultd",
+            "initialized": true,
+            "license": {"expired": false, "expires_at": null, "tier": "Pro"},
+            "siem": {"drop_count": 0, "enabled": true, "last_delivery_ok": true},
+            "status": "running",
+            "unlocked": true,
+            "version": "1.0.0"
+        }"#;
+        let parsed = parse_bsv_status_json(sample).expect("parse bsv status");
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["installed"], true);
+        assert_eq!(parsed["daemon"], "buttersauce-vaultd");
+        assert_eq!(parsed["unlocked"], true);
+        assert_eq!(parsed["bubblewrap"]["meets_floor"], true);
+        assert_eq!(parsed["audit"]["rows"], 42);
+        assert_eq!(parsed["audit"]["tip_prefix"], "abcdef012345");
+        assert_eq!(parsed["license_tier"], "Pro");
+        assert_eq!(parsed["siem_enabled"], true);
+    }
 
     #[test]
     fn mask_and_scrub_never_leak_raw_secret() {

@@ -219,12 +219,32 @@ export function SettingsPane({
     broker?: string;
     messages?: Array<{ topic: string; payload: string }>;
   } | null>(null);
+  const [vaultBroker, setVaultBroker] = useState<{
+    installed?: boolean;
+    daemon?: string;
+    status?: string;
+    version?: string;
+    initialized?: boolean;
+    unlocked?: boolean;
+    license_tier?: string;
+    bubblewrap?: { version?: string; meets_floor?: boolean };
+    audit?: { rows?: number; tip_prefix?: string };
+    detail?: string;
+    fix?: string;
+  } | null>(null);
+  const [brokerDrillBusy, setBrokerDrillBusy] = useState(false);
+  const [brokerDrillResult, setBrokerDrillResult] = useState<{
+    ok?: boolean;
+    elapsed_ms?: number;
+    output?: string;
+    error?: string;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [keysRes, modelsRes, mcpRes, docRes, wsRes, domRes, portsRes, audioRes] =
+      const [keysRes, modelsRes, mcpRes, docRes, wsRes, domRes, portsRes, audioRes, brokerRes] =
         await Promise.all([
           invoke<Record<string, unknown>>("hive_settings_keys_get"),
           invoke<Record<string, unknown>>("hive_settings_models_get"),
@@ -234,7 +254,12 @@ export function SettingsPane({
           invoke<Record<string, unknown>>("hive_domotics_config_get").catch(() => null),
           invoke<{ ports?: string[] }>("lab_list_ports").catch(() => ({ ports: [] })),
           invoke<Record<string, unknown>>("audio_devices").catch(() => null),
+          invoke<Record<string, unknown>>("hive_settings_vault_broker_get").catch(() => null),
         ]);
+
+      if (brokerRes) {
+        setVaultBroker(brokerRes as typeof vaultBroker);
+      }
 
       if (keysRes) {
         setVaultBackend(String(keysRes.default_storage ?? keysRes.backend ?? "secret_service"));
@@ -1170,6 +1195,106 @@ export function SettingsPane({
                     ))
                   )}
                 </div>
+              </section>
+
+              {/* Companion Phantom-Token Broker (buttersauce-vault / bsv) */}
+              <section className="settings-card" data-testid="settings-vault-broker-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h2 className="settings-card-title">Phantom-Token Broker (buttersauce-vault)</h2>
+                    <p className="settings-card-desc">
+                      Optional companion daemon (<code>bsv</code> / <code>buttersauce-vaultd</code>) for
+                      zero-secret phantom tokens, host-allowlisted egress, and tripwire PID-tree kills.
+                    </p>
+                  </div>
+                  <span
+                    className={`settings-status-pill ${
+                      vaultBroker?.installed
+                        ? vaultBroker.unlocked
+                          ? "ok"
+                          : "warn"
+                        : "neutral"
+                    }`}
+                    data-testid="settings-vault-broker-status"
+                  >
+                    {vaultBroker?.installed
+                      ? vaultBroker.unlocked
+                        ? `Unlocked · v${vaultBroker.version ?? "1.0"}`
+                        : `${vaultBroker.status ?? "Locked"} · v${vaultBroker.version ?? "1.0"}`
+                      : "Not Installed"}
+                  </span>
+                </div>
+
+                {vaultBroker?.installed ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div className="mono settings-model-meta" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                      <span>Daemon: {vaultBroker.daemon ?? "buttersauce-vaultd"}</span>
+                      <span>
+                        bwrap: {vaultBroker.bubblewrap?.version ?? "—"} (
+                        {vaultBroker.bubblewrap?.meets_floor ? "floor ok" : "below 0.12.0"})
+                      </span>
+                      <span>Audit rows: {vaultBroker.audit?.rows ?? 0}</span>
+                      <span>Tier: {vaultBroker.license_tier ?? "Free"}</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="hud-btn primary"
+                        data-testid="settings-vault-broker-drill-btn"
+                        disabled={brokerDrillBusy}
+                        onClick={() => {
+                          setBrokerDrillBusy(true);
+                          setBrokerDrillResult(null);
+                          void invoke<Record<string, unknown>>("hive_settings_vault_broker_drill")
+                            .then((res) => setBrokerDrillResult(res as typeof brokerDrillResult))
+                            .catch((err) =>
+                              setBrokerDrillResult({ ok: false, error: String(err) })
+                            )
+                            .finally(() => setBrokerDrillBusy(false));
+                        }}
+                      >
+                        {brokerDrillBusy ? "Running bsv drill…" : "Run Offline bsv drill"}
+                      </button>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        onClick={() => {
+                          void invoke<Record<string, unknown>>("hive_settings_vault_broker_get")
+                            .then((res) => setVaultBroker(res as typeof vaultBroker))
+                            .catch(() => null);
+                        }}
+                      >
+                        Refresh Broker
+                      </button>
+                    </div>
+                    {brokerDrillResult && (
+                      <pre
+                        className="mono"
+                        data-testid="settings-vault-broker-drill-output"
+                        style={{
+                          margin: 0,
+                          padding: 8,
+                          borderRadius: 6,
+                          fontSize: 11,
+                          background: "var(--bg-canvas)",
+                          border: "1px solid var(--border-subtle)",
+                          whiteSpace: "pre-wrap",
+                          maxHeight: 140,
+                          overflowY: "auto",
+                        }}
+                      >
+                        {brokerDrillResult.ok
+                          ? `PASS (${brokerDrillResult.elapsed_ms ?? 0} ms)\n${brokerDrillResult.output ?? ""}`
+                          : `FAILED: ${brokerDrillResult.error ?? brokerDrillResult.output ?? "drill error"}`}
+                      </pre>
+                    )}
+                  </div>
+                ) : (
+                  <div className="settings-empty-inline">
+                    {vaultBroker?.detail ??
+                      "Optional companion (`bsv`) not detected. Built-in Credential Key Vault above remains active."}
+                  </div>
+                )}
               </section>
 
               {/* Per-Role Model Routing */}

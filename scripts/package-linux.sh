@@ -62,18 +62,25 @@ if [[ "$INCLUDE_VOICE" == "1" ]]; then
   install -m 755 "$ROOT/target/release/buttersauce-audio" "$STAGE/bin/buttersauce-audio"
   install -m 644 "$ROOT/models/silero_vad.onnx" "$STAGE/models/silero_vad.onnx"
   install -m 644 "$ROOT/models/speaker_ecapa.onnx" "$STAGE/models/speaker_ecapa.onnx"
+  if [[ -f "$ROOT/models/aasist.onnx" ]]; then
+    install -m 644 "$ROOT/models/aasist.onnx" "$STAGE/models/aasist.onnx"
+  fi
   install -m 644 "$ROOT"/models/piper/*.onnx "$STAGE/models/piper/"
   install -m 644 "$ROOT"/models/piper/*.onnx.json "$STAGE/models/piper/"
   if ls "$ROOT"/models/whisper/*.bin >/dev/null 2>&1; then
     install -m 644 "$ROOT"/models/whisper/*.bin "$STAGE/models/whisper/"
   fi
 else
-  printf '==> Slim Core v0.1 bundle (BUTTERSAUCE_INCLUDE_VOICE=0; set BUTTERSAUCE_INCLUDE_VOICE=1 to include the voice daemon and ~873M local voice models)\n'
+  printf '==> Slim Core v0.1 bundle (BUTTERSAUCE_INCLUDE_VOICE=0; use ./scripts/package-voice-addon.sh for the modular voice add-on)\n'
 fi
 install -m 755 "$ROOT/vendor/vec0.so" "$STAGE/vendor/vec0.so"
 
 install -m 644 "$ROOT/packaging/buttersauce.toml" "$STAGE/buttersauce.toml"
-install -m 644 "$ROOT/models.toml" "$STAGE/models.toml"
+if [[ -f "$ROOT/packaging/models.toml" ]]; then
+  install -m 644 "$ROOT/packaging/models.toml" "$STAGE/models.toml"
+else
+  install -m 644 "$ROOT/models.toml" "$STAGE/models.toml"
+fi
 install -m 644 "$ROOT/packaging/buttersauce.desktop" "$STAGE/packaging/buttersauce.desktop"
 install -m 644 "$ROOT"/packaging/systemd/*.service "$STAGE/packaging/systemd/"
 install -m 755 "$ROOT/packaging/install.sh" "$STAGE/install.sh"
@@ -141,7 +148,11 @@ DESKEOF
     "$DEB_STAGE/usr/share" "$DEB_STAGE/usr/share/applications"
   chmod 644 "$DEB_STAGE/DEBIAN/control" "$DEB_STAGE/usr/share/applications/buttersauce.desktop"
   chmod -R go-w "$DEB_STAGE"
-  DEB_OUT="$DIST/buttersauce_${VERSION}_amd64.deb"
+  if [[ "$INCLUDE_VOICE" == "1" ]]; then
+    DEB_OUT="$DIST/buttersauce-full-voice_${VERSION}_amd64.deb"
+  else
+    DEB_OUT="$DIST/buttersauce_${VERSION}_amd64.deb"
+  fi
   dpkg-deb --build --root-owner-group "$DEB_STAGE" "$DEB_OUT"
   printf '==> Created %s\n' "$DEB_OUT"
 fi

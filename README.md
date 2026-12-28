@@ -69,7 +69,7 @@ Want the 5-minute code tour first? Read **[`docs/ARCHITECTURE_MAP.md`](docs/ARCH
 | CUDA Voice + `aasist.onnx` + Challenge | **Optional** | Separate full voice bundle (`BUTTERSAUCE_INCLUDE_VOICE=1`): CUDA `ECAPA-TDNN` + `Whisper` + ONNX `AntiSpoofEngine` (`./scripts/fetch-aasist.sh`, SHA-256 `130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1`; missing weight fail-closed) + 2-word spoken destructive challenge |
 | Webcam daemon (`buttersauce-camera`) | **Optional** | Ships in the slim `.deb`; gated by Session On/Off and inactive by default until enabled on a host with a V4L2 device |
 | `sqlite-vec` vector search | **Working** | Pinned to `v0.1.9` (`DELETE` chunk reclamation & `#274` regression tested); falls back to FTS5 if absent (`./scripts/build-vec0.sh` for ARM64 / non-Ubuntu) |
-| BYOM, Key Vault & MCP | **Working** | Local Ollama / LM Studio / vLLM plus OpenAI, Anthropic (`anthropic-version: 2026-10-21`), Gemini, OpenRouter. API keys go to Linux Secret Service, with an explicit `0600` headless fallback. A separate phantom-token broker (`buttersauce-vault`) is still a private companion and is not a public download |
+| BYOM, Key Vault & MCP | **Working** | Local Ollama / LM Studio / vLLM plus OpenAI, Anthropic (`anthropic-version: 2026-10-21`), Gemini, OpenRouter. API keys go to Linux Secret Service, with an explicit `0600` headless fallback. Optional companion [`buttersauce-vault`](docs/VAULT_INTEGRATION.md) (`bsv`) integrates live in Settings + `doctor` for phantom-token proxying and offline `bsv drill` verification |
 | 5-mode Autonomy | **Working** | `Standby`, `Observer`, `Ask-First` (default), `Interactive`, and `Proactive`, with TTL proposal cards. Orthogonal to `LOCAL_ONLY` |
 | macOS / Windows native builds | **Not yet** | Linux-first (`bwrap` + WebKitGTK) |
 
@@ -112,11 +112,11 @@ Power users can enable the extra workstation modules (**`Sky Hub`, `Geo Map`, `L
 | `buttersauce-events` | `crates/buttersauce-events` | Versioned typed event and bus protocol schemas |
 | `buttersauce-worldstate` | `crates/buttersauce-worldstate` | Lock-free zero-`unsafe` SeqLock snapshot state (Loom-checked under `--features loom`; 30-round Criterion study) |
 | `buttersauce-omniscience` | `crates/buttersauce-omniscience` | SQLite WAL + FTS5 + optional `vec0` semantic graph and codebase twin |
-| `buttersauce-ctl` | `crates/buttersauce-hive/src/bin/buttersauce-ctl.rs` | Operator CLI (`doctor`, `burn-test`, daemon control) |
+| `buttersauce-ctl` | `crates/buttersauce-hive/src/bin/buttersauce-ctl.rs` | Operator CLI (`doctor`, `voice-doctor`, `burn-test`, daemon control) |
 
 ### Experimental / Opt-In Modules
 
-- **`buttersauce-audio` (`crates/buttersauce-audio`):** Optional voice lane (Silero VAD, Whisper/Parakeet ASR, ECAPA-TDNN speaker ID, `aasist.onnx` anti-spoofing engine, Piper TTS) with `AutonomyGate` enforcement. Slim Core packages omit this CUDA daemon.
+- **`buttersauce-audio` (`crates/buttersauce-audio`):** Optional voice lane (Silero VAD, Whisper/Parakeet ASR, ECAPA-TDNN speaker ID, `aasist.onnx` anti-spoofing engine, Piper TTS) with `AutonomyGate` enforcement. Slim Core packages omit this CUDA daemon; install separately via the modular [`buttersauce-voice` add-on](docs/VOICE_BUNDLE.md) (`./scripts/fetch-voice-models.sh` + `./scripts/package-voice-addon.sh` + `buttersauce-ctl voice-doctor`).
 - **`buttersauce-camera` (`crates/buttersauce-camera`):** Optional V4L2 webcam streamer daemon (inactive by default; auto-stopped when desktop session is off).
 - **`buttersauce-phone` (`crates/buttersauce-hive/src/bin/buttersauce-phone.rs`):** Optional LAN/HTTPS phone relay on `:7856` (`0.0.0.0:7856` default; start manually when you want the QR relay).
 - **Auxiliary workstation integrations:** `home_twin`, `auto_obd`, `lab_bench`, `sky`, and `geo` stay behind `BUTTERSAUCE_PROFILE=full`.
@@ -127,7 +127,7 @@ Full tier-split numbers live in **[`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01
 
 - **100-task automated module eval (`scripts/eval-modules-v1.mjs`, measured 2026-12-28):** `100 / 100 PASS` (`0 FAIL`, `0 TIMEOUT`, `0 SKIPPED`; `19/19` live local 3B/8B/VLM Ollama tasks on RTX 3060, p50 `1175 ms` / p95 `5359 ms`).
 - **Concurrency:** `buttersauce-worldstate` Loom model clean + `383,589,530` reads / `60 s` / `0` torn reads.
-- **Documentation map:** [`docs/INDEX.md`](docs/INDEX.md) · [`docs/ARCHITECTURE_MAP.md`](docs/ARCHITECTURE_MAP.md) · [`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md) · [`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md) · [`docs/INSTALL_PROOF.md`](docs/INSTALL_PROOF.md) · [`docs/TRIAL_HISTORY.md`](docs/TRIAL_HISTORY.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`docs/UI_RUBRIC.md`](docs/UI_RUBRIC.md) · [`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)
+- **Documentation map:** [`docs/INDEX.md`](docs/INDEX.md) · [`docs/ARCHITECTURE_MAP.md`](docs/ARCHITECTURE_MAP.md) · [`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md) · [`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md) · [`docs/INSTALL_PROOF.md`](docs/INSTALL_PROOF.md) · [`docs/VOICE_BUNDLE.md`](docs/VOICE_BUNDLE.md) · [`docs/VAULT_INTEGRATION.md`](docs/VAULT_INTEGRATION.md) · [`docs/UI_RUBRIC.md`](docs/UI_RUBRIC.md) · [`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)
 
 ## Developer / Maintainer Checks
 
@@ -162,7 +162,11 @@ cargo build --release --manifest-path deck/src-tauri/Cargo.toml
 # Slim Core v0.1 package (default BUTTERSAUCE_INCLUDE_VOICE=0 -> 20.2 MB .deb):
 BUTTERSAUCE_PACKAGE_SKIP_BUILD=1 BUTTERSAUCE_DIST_DIR=/tmp/buttersauce-pkg-test ./scripts/package-linux.sh
 
-# Optional full bundle including local voice weights (Whisper/Piper/ECAPA/Silero):
+# Optional modular Voice Add-On package (`buttersauce-voice`, requires slim Core):
+./scripts/fetch-voice-models.sh
+BUTTERSAUCE_PACKAGE_SKIP_BUILD=1 ./scripts/package-voice-addon.sh
+
+# Optional all-in-one bundle including local voice weights (Whisper/Piper/ECAPA/Silero/AASIST):
 BUTTERSAUCE_PACKAGE_SKIP_BUILD=1 BUTTERSAUCE_INCLUDE_VOICE=1 BUTTERSAUCE_DIST_DIR=/tmp/buttersauce-pkg-test ./scripts/package-linux.sh
 ```
 

@@ -985,6 +985,22 @@ async fn hive_settings_keys_post(payload: serde_json::Value) -> Result<serde_jso
 }
 
 #[tauri::command]
+async fn hive_settings_vault_broker_get() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| core_get("/api/hive/settings/vault-broker", 8))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn hive_settings_vault_broker_drill() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        core_post("/api/hive/settings/vault-broker/drill", &json!({}), 20)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn hive_settings_models_get() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| core_get("/api/hive/settings/models", 5))
         .await
@@ -2627,6 +2643,8 @@ pub fn run() {
             hive_autonomy_evaluate,
             hive_settings_keys_get,
             hive_settings_keys_post,
+            hive_settings_vault_broker_get,
+            hive_settings_vault_broker_drill,
             hive_settings_models_get,
             hive_settings_models_post,
             hive_settings_models_discover,
