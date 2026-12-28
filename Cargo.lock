@@ -507,6 +507,7 @@ dependencies = [
 name = "buttersauce-sandbox"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tokio",
  "tracing",
 ]

@@ -32,6 +32,90 @@ impl From<SandboxError> for String {
 /// Shells that must never receive `-c` / `-lc`.
 const SHELLS: &[&str] = &["bash", "sh", "dash", "zsh"];
 
+/// Passphrase / secret environment variables read by `bsv` (`buttersauce-vault` @ `e0cd752`).
+/// Every `bsv` subprocess spawned by the IDE scrubs these unconditionally so the IDE
+/// can never leak or forward a vault passphrase.
+pub const BSV_SCRUBBED_ENV_VARS: &[&str] = &[
+    "BSV_PASSPHRASE",
+    "BSV_SSH_PASSPHRASE",
+    "BSV_EXPORT_PASSPHRASE",
+    "BSV_IMPORT_VALUE",
+];
+
+/// Matches `bsv-core::paths::packaged()` (`buttersauce-vault` @ `e0cd752`):
+/// packaged mode is active when `BSV_SYSTEM=1` or when `BSV_HOME` is unset and
+/// `/usr/bin/buttersauce-vaultd` is installed.
+pub fn is_bsv_packaged_mode() -> bool {
+    matches!(std::env::var("BSV_SYSTEM").as_deref(), Ok("1"))
+        || (std::env::var_os("BSV_HOME").is_none()
+            && Path::new("/usr/bin/buttersauce-vaultd").is_file())
+}
+
+fn is_bsv_logical(bin: &str) -> bool {
+    Path::new(bin)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(bin)
+        == "bsv"
+}
+
+fn resolve_setsid() -> Result<PathBuf, String> {
+    for cand in ["/usr/bin/setsid", "/bin/setsid"] {
+        let p = Path::new(cand);
+        if p.is_file() {
+            return std::fs::canonicalize(p)
+                .map_err(|e| format!("buttersauce-sandbox: failed resolving {cand}: {e}"));
+        }
+    }
+    Err("buttersauce-sandbox: /usr/bin/setsid required to detach controlling TTY for `bsv`".into())
+}
+
+fn build_std_command(
+    bin: &str,
+    path: &Path,
+    args: &[impl AsRef<OsStr>],
+) -> Result<std::process::Command, String> {
+    if is_bsv_logical(bin) {
+        let setsid = resolve_setsid()?;
+        #[expect(clippy::disallowed_methods)]
+        let mut cmd = std::process::Command::new(setsid);
+        cmd.arg("--wait").arg(path).args(args).stdin(Stdio::null());
+        for var in BSV_SCRUBBED_ENV_VARS {
+            cmd.env_remove(var);
+        }
+        return Ok(cmd);
+    }
+    #[expect(clippy::disallowed_methods)]
+    let mut cmd = std::process::Command::new(path);
+    cmd.args(args);
+    Ok(cmd)
+}
+
+fn build_tokio_command(
+    bin: &str,
+    path: &Path,
+    args: &[impl AsRef<OsStr>],
+) -> Result<tokio::process::Command, String> {
+    if is_bsv_logical(bin) {
+        let setsid = resolve_setsid()?;
+        #[expect(clippy::disallowed_methods)]
+        let mut cmd = tokio::process::Command::new(setsid);
+        cmd.arg("--wait")
+            .arg(path)
+            .args(args)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        for var in BSV_SCRUBBED_ENV_VARS {
+            cmd.env_remove(var);
+        }
+        return Ok(cmd);
+    }
+    #[expect(clippy::disallowed_methods)]
+    let mut cmd = tokio::process::Command::new(path);
+    cmd.args(args).kill_on_drop(true);
+    Ok(cmd)
+}
+
 #[derive(Debug, Clone)]
 pub struct ExecOutput {
     pub code: i32,
@@ -235,6 +319,10 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
             Some((cands, extra))
         }
         "bsv" => {
+            if is_bsv_packaged_mode() {
+                // Packaged mode: strictly `/usr/bin/bsv` only — never PATH or user dirs.
+                return Some((vec![PathBuf::from("/usr/bin/bsv")], Vec::new()));
+            }
             let mut cands = vec![
                 PathBuf::from("/usr/bin/bsv"),
                 PathBuf::from("/usr/local/bin/bsv"),
@@ -364,6 +452,14 @@ pub fn validate_argv(bin: &str, args: &[impl AsRef<OsStr>]) -> Result<(), String
             }
         }
     }
+    if logical == "bsv" {
+        let sub = args.first().map(String::as_str).unwrap_or("");
+        if !matches!(sub, "status" | "drill" | "run") {
+            return Err(format!(
+                "buttersauce-sandbox: bsv subcommand `{sub}` is forbidden from the IDE (only status, drill, run permitted; run mutating/unlock commands in the bsv CLI outside the IDE)"
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -376,9 +472,7 @@ pub fn run(bin: &str, args: &[impl AsRef<OsStr>]) -> Result<ExecOutput, String> 
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
     debug!(bin = %path.display(), "sandbox run");
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = std::process::Command::new(&path);
-    cmd.args(args);
+    let mut cmd = build_std_command(bin, &path, args)?;
     let out = cmd
         .output()
         .map_err(|e| format!("buttersauce-sandbox run {bin}: {e}"))?;
@@ -394,12 +488,9 @@ pub fn run_stdio(
 ) -> Result<ExecOutput, String> {
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = std::process::Command::new(&path);
+    let mut cmd = build_std_command(bin, &path, args)?;
+    cmd.stdout(stdout).stderr(stderr);
     let out = cmd
-        .args(args)
-        .stdout(stdout)
-        .stderr(stderr)
         .output()
         .map_err(|e| format!("buttersauce-sandbox run_stdio {bin}: {e}"))?;
     Ok(out.into())
@@ -416,9 +507,11 @@ pub fn spawn(
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
     debug!(bin = %path.display(), "sandbox spawn");
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = std::process::Command::new(&path);
-    cmd.args(args).stdin(stdin).stdout(stdout).stderr(stderr);
+    let mut cmd = build_std_command(bin, &path, args)?;
+    if !is_bsv_logical(bin) {
+        cmd.stdin(stdin);
+    }
+    cmd.stdout(stdout).stderr(stderr);
     cmd.spawn()
         .map_err(|e| format!("buttersauce-sandbox spawn {bin}: {e}"))
 }
@@ -435,6 +528,9 @@ pub async fn run_async_stdin(
     stdin_bytes: &[u8],
 ) -> Result<ExecOutput, String> {
     use tokio::io::AsyncWriteExt;
+    if is_bsv_logical(bin) {
+        return Err("buttersauce-sandbox: piping stdin to `bsv` is forbidden from the IDE".into());
+    }
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
     debug!(bin = %path.display(), "sandbox run_async_stdin");
@@ -488,9 +584,7 @@ pub async fn run_async_in_env(
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
     debug!(bin = %path.display(), "sandbox run_async_env");
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = tokio::process::Command::new(&path);
-    cmd.args(args).kill_on_drop(true);
+    let mut cmd = build_tokio_command(bin, &path, args)?;
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
         if bin == "git" {
@@ -500,6 +594,11 @@ pub async fn run_async_in_env(
         }
     }
     for (k, v) in envs {
+        if is_bsv_logical(bin) && BSV_SCRUBBED_ENV_VARS.contains(k) {
+            return Err(format!(
+                "buttersauce-sandbox: passing `{k}` to `bsv` is forbidden from the IDE"
+            ));
+        }
         cmd.env(k, v);
     }
     let out = cmd
@@ -517,9 +616,7 @@ pub fn run_in(
 ) -> Result<ExecOutput, String> {
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = std::process::Command::new(&path);
-    cmd.args(args);
+    let mut cmd = build_std_command(bin, &path, args)?;
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
         if bin == "git" {
@@ -1323,5 +1420,45 @@ mod tests {
             shell_c.is_err(),
             "shell inline -c must be rejected for MCP stdio"
         );
+    }
+
+    #[tokio::test]
+    async fn bsv_sandbox_rules_block_mutating_subcommands_stdin_and_passphrase_env() {
+        // Stdin piping into bsv must always be rejected.
+        let stdin_res = run_async_stdin("bsv", &["unlock"], b"secret\n").await;
+        assert!(stdin_res.is_err(), "piping stdin to bsv must be forbidden");
+
+        // Mutating/passphrase/approver/list subcommands must be rejected at argv validation.
+        if resolve_allowed_bin("bsv").is_ok() {
+            for forbidden in [
+                "init",
+                "unlock",
+                "lock",
+                "import",
+                "rm",
+                "vault",
+                "approver",
+                "list",
+            ] {
+                let res = validate_argv("bsv", &[forbidden]);
+                assert!(
+                    res.is_err(),
+                    "bsv subcommand `{forbidden}` must be rejected from IDE"
+                );
+            }
+
+            // Explicit passphrase env injection must be rejected.
+            let env_res = run_async_in_env(
+                "bsv",
+                &["status", "--json"],
+                None,
+                &[("BSV_PASSPHRASE", "leaked")],
+            )
+            .await;
+            assert!(
+                env_res.is_err(),
+                "passing BSV_PASSPHRASE to bsv must be rejected"
+            );
+        }
     }
 }
