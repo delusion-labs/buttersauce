@@ -46,9 +46,22 @@ pub const BSV_SCRUBBED_ENV_VARS: &[&str] = &[
 /// packaged mode is active when `BSV_SYSTEM=1` or when `BSV_HOME` is unset and
 /// `/usr/bin/buttersauce-vaultd` is installed.
 pub fn is_bsv_packaged_mode() -> bool {
-    matches!(std::env::var("BSV_SYSTEM").as_deref(), Ok("1"))
-        || (std::env::var_os("BSV_HOME").is_none()
-            && Path::new("/usr/bin/buttersauce-vaultd").is_file())
+    is_bsv_packaged_mode_with_overrides(&[])
+}
+
+fn is_bsv_packaged_mode_with_overrides(envs: &[(&str, &str)]) -> bool {
+    let bsv_system = envs
+        .iter()
+        .rev()
+        .find(|(k, _)| *k == "BSV_SYSTEM")
+        .map(|(_, v)| (*v).to_string())
+        .or_else(|| std::env::var("BSV_SYSTEM").ok());
+    if bsv_system.as_deref() == Some("1") {
+        return true;
+    }
+    let has_bsv_home = envs.iter().any(|(k, v)| *k == "BSV_HOME" && !v.is_empty())
+        || std::env::var_os("BSV_HOME").is_some();
+    !has_bsv_home && Path::new("/usr/bin/buttersauce-vaultd").is_file()
 }
 
 fn is_bsv_logical(bin: &str) -> bool {
@@ -581,6 +594,23 @@ pub async fn run_async_in_env(
     cwd: Option<&Path>,
     envs: &[(&str, &str)],
 ) -> Result<ExecOutput, String> {
+    if is_bsv_logical(bin) {
+        for (k, _) in envs {
+            if BSV_SCRUBBED_ENV_VARS.contains(k) {
+                return Err(format!(
+                    "buttersauce-sandbox: passing `{k}` to `bsv` is forbidden from the IDE"
+                ));
+            }
+        }
+        let parent_packaged = is_bsv_packaged_mode();
+        let effective_packaged = is_bsv_packaged_mode_with_overrides(envs);
+        if effective_packaged != parent_packaged {
+            return Err(
+                "buttersauce-sandbox: child env overrides must not change `bsv` packaged mode relative to resolved binary"
+                    .into(),
+            );
+        }
+    }
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
     debug!(bin = %path.display(), "sandbox run_async_env");
@@ -594,11 +624,6 @@ pub async fn run_async_in_env(
         }
     }
     for (k, v) in envs {
-        if is_bsv_logical(bin) && BSV_SCRUBBED_ENV_VARS.contains(k) {
-            return Err(format!(
-                "buttersauce-sandbox: passing `{k}` to `bsv` is forbidden from the IDE"
-            ));
-        }
         cmd.env(k, v);
     }
     let out = cmd
@@ -681,6 +706,12 @@ pub async fn spawn_bwrap_async(
     args: &[impl AsRef<OsStr>],
     spec: BwrapSpawnSpec<'_>,
 ) -> Result<tokio::process::Child, String> {
+    if is_bsv_logical(bin) {
+        return Err(
+            "buttersauce-sandbox: `bsv` must not be spawned inside spawn_bwrap_async (use run_async/spawn_async so setsid + env-scrub safeguards apply)"
+                .into(),
+        );
+    }
     validate_argv(bin, args)?;
     let resolved_bin = resolve_allowed_bin(bin)?;
     let mut bwrap_args = bwrap_prefix(spec.allow_net);
@@ -881,13 +912,11 @@ pub async fn spawn_async(
 ) -> Result<tokio::process::Child, String> {
     validate_argv(bin, args)?;
     let path = resolve(bin)?;
-    #[expect(clippy::disallowed_methods)]
-    let mut cmd = tokio::process::Command::new(&path);
-    cmd.args(args)
-        .stdin(stdin)
-        .stdout(stdout)
-        .stderr(stderr)
-        .kill_on_drop(true);
+    let mut cmd = build_tokio_command(bin, &path, args)?;
+    if !is_bsv_logical(bin) {
+        cmd.stdin(stdin);
+    }
+    cmd.stdout(stdout).stderr(stderr);
     cmd.spawn()
         .map_err(|e| format!("buttersauce-sandbox spawn_async {bin}: {e}"))
 }

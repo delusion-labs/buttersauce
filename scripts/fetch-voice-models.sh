@@ -54,7 +54,7 @@ for entry in "${MANIFEST[@]}"; do
   printf '  [GET ] %-38s <- %s\n' "$rel" "$url"
   tmp="${dest}.tmp.$$"
   trap 'rm -f "$tmp"' EXIT INT TERM
-  curl -fsSL --retry 3 --retry-delay 2 -o "$tmp" "$url"
+  curl -fsSL --connect-timeout 15 --max-time 600 --retry 3 --retry-delay 2 -o "$tmp" "$url"
   if ! echo "$sha  $tmp" | sha256sum -c --status; then
     got="$(sha256sum "$tmp" | awk '{print $1}')"
     rm -f "$tmp"

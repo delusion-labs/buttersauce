@@ -139,6 +139,7 @@ export function formatToolPolicyLabel(policy?: string | null): string {
 export function formatDoctorStatusLabel(status?: string | null): string {
   if (status === "ok") return "Healthy";
   if (status === "warn") return "Warning";
+  if (status === "info") return "Optional";
   if (status === "fail") return "Failed";
   return "Unknown";
 }

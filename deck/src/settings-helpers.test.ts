@@ -29,6 +29,8 @@ describe("settings-helpers", () => {
     expect(formatToolPolicyLabel("ask_before_write")).toBe("Ask Before Write");
     expect(formatDoctorStatusLabel("ok")).toBe("Healthy");
     expect(formatDoctorStatusLabel("warn")).toBe("Warning");
+    expect(formatDoctorStatusLabel("info")).toBe("Optional");
+    expect(formatDoctorStatusLabel("fail")).toBe("Failed");
   });
 
   it("enforces client-side SSRF, scheme, and HTTPS rules", () => {

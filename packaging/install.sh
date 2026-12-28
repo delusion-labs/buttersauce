@@ -24,6 +24,9 @@ fi
 if [[ -f "$SRC_DIR/models/speaker_ecapa.onnx" ]]; then
   cp -f "$SRC_DIR/models/speaker_ecapa.onnx" "$TARGET/models/"
 fi
+if [[ -f "$SRC_DIR/models/aasist.onnx" ]]; then
+  cp -f "$SRC_DIR/models/aasist.onnx" "$TARGET/models/"
+fi
 if compgen -G "$SRC_DIR/models/piper/*" >/dev/null; then
   cp -f "$SRC_DIR"/models/piper/* "$TARGET/models/piper/"
 fi

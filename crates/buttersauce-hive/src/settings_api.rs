@@ -448,8 +448,10 @@ pub async fn vault_broker_drill_post() -> impl IntoResponse {
     let res = crate::vault::run_bsv_drill().await;
     let code = if res.get("installed").and_then(Value::as_bool) == Some(false) {
         StatusCode::NOT_FOUND
-    } else {
+    } else if res.get("ok").and_then(Value::as_bool) == Some(true) {
         StatusCode::OK
+    } else {
+        StatusCode::BAD_GATEWAY
     };
     (code, Json(res))
 }
@@ -1463,8 +1465,13 @@ pub async fn doctor_get() -> impl IntoResponse {
 
     // 3b. Companion Phantom-Token Broker (buttersauce-vault / bsv)
     let broker = crate::vault::probe_bsv_broker().await;
+    let broker_ok = broker.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let broker_installed = broker
         .get("installed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let broker_packaged = broker
+        .get("packaged_mode")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let broker_unlocked = broker
@@ -1479,18 +1486,32 @@ pub async fn doctor_get() -> impl IntoResponse {
         .get("version")
         .and_then(Value::as_str)
         .unwrap_or("—");
+    let broker_detail_raw = broker.get("detail").and_then(Value::as_str);
+    let broker_fix_raw = broker.get("fix").and_then(Value::as_str);
     checks.push(json!({
         "id": "vault_broker",
         "name": "Phantom-Token Broker (buttersauce-vault)",
         "status": if !broker_installed {
-            "info"
+            if broker_packaged { "fail" } else { "info" }
+        } else if !broker_ok {
+            "fail"
         } else if broker_status_str == "running" {
             "ok"
         } else {
             "warn"
         },
         "detail": if !broker_installed {
-            "Optional companion (`bsv` / `buttersauce-vaultd`) not installed; using built-in Key Vault".to_string()
+            if broker_packaged {
+                broker_detail_raw
+                    .unwrap_or("Packaged mode requires /usr/bin/bsv, which is missing or unresolvable")
+                    .to_string()
+            } else {
+                "Optional companion (`bsv` / `buttersauce-vaultd`) not installed; using built-in Key Vault".to_string()
+            }
+        } else if !broker_ok {
+            broker_detail_raw
+                .unwrap_or("buttersauce-vault broker probe failed")
+                .to_string()
         } else {
             format!(
                 "buttersauce-vaultd v{broker_ver} ({broker_status_str}, {})",
@@ -1498,9 +1519,13 @@ pub async fn doctor_get() -> impl IntoResponse {
             )
         },
         "fix": if !broker_installed {
-            Some("Install buttersauce-vault (`bsv`) for phantom-token proxy & tripwire kill isolation")
+            Some(broker_fix_raw.unwrap_or(
+                "Install buttersauce-vault (`bsv`) for phantom-token proxy & tripwire kill isolation"
+            ))
+        } else if !broker_ok {
+            Some("Check `buttersauce-vaultd` daemon status and socket permissions")
         } else if !broker_unlocked {
-            Some("Run `bsv unlock` to enable phantom-token brokering")
+            Some("Run `bsv unlock` outside the IDE to enable phantom-token brokering")
         } else {
             None::<&str>
         },

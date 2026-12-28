@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -243,10 +243,12 @@ export function SettingsPane({
     output?: string;
     error?: string;
   } | null>(null);
+  const brokerReqSeqRef = useRef(0);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorBanner(null);
+    const reqSeq = ++brokerReqSeqRef.current;
     try {
       const [keysRes, modelsRes, mcpRes, docRes, wsRes, domRes, portsRes, audioRes, brokerRes] =
         await Promise.all([
@@ -266,7 +268,7 @@ export function SettingsPane({
           })),
         ]);
 
-      if (brokerRes) {
+      if (brokerRes && reqSeq === brokerReqSeqRef.current) {
         setVaultBroker(brokerRes as typeof vaultBroker);
       }
 
@@ -1213,7 +1215,8 @@ export function SettingsPane({
                     <h2 className="settings-card-title">Phantom-Token Broker (buttersauce-vault)</h2>
                     <p className="settings-card-desc">
                       Optional companion daemon (<code>bsv</code> / <code>buttersauce-vaultd</code>) for
-                      zero-secret phantom tokens, host-allowlisted egress, and tripwire PID-tree kills.
+                      zero-secret phantom tokens and offline containment drills. Provider API keys above
+                      continue using the built-in Key Vault until <code>bsv broker</code> (Slice C) ships.
                     </p>
                   </div>
                   <span
@@ -1288,16 +1291,23 @@ export function SettingsPane({
                         type="button"
                         className="hud-btn"
                         onClick={() => {
+                          const reqSeq = ++brokerReqSeqRef.current;
                           void invoke<Record<string, unknown>>("hive_settings_vault_broker_get")
-                            .then((res) => setVaultBroker(res as typeof vaultBroker))
-                            .catch((err) =>
-                              setVaultBroker({
-                                ok: false,
-                                installed: true,
-                                status: "error",
-                                detail: `Refresh failed: ${String(err)}`,
-                              })
-                            );
+                            .then((res) => {
+                              if (reqSeq === brokerReqSeqRef.current) {
+                                setVaultBroker(res as typeof vaultBroker);
+                              }
+                            })
+                            .catch((err) => {
+                              if (reqSeq === brokerReqSeqRef.current) {
+                                setVaultBroker({
+                                  ok: false,
+                                  installed: true,
+                                  status: "error",
+                                  detail: `Refresh failed: ${String(err)}`,
+                                });
+                              }
+                            });
                         }}
                       >
                         Refresh Broker
@@ -1326,9 +1336,48 @@ export function SettingsPane({
                     )}
                   </div>
                 ) : (
-                  <div className="settings-empty-inline">
-                    {vaultBroker?.detail ??
-                      "Optional companion (`bsv`) not detected. Built-in Credential Key Vault above remains active."}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {vaultBroker?.ok === false ? (
+                      <div
+                        className="settings-inline-warn"
+                        data-testid="settings-vault-broker-error"
+                      >
+                        {vaultBroker.detail ?? "Companion vault broker unavailable."}
+                        {vaultBroker.fix ? ` ${vaultBroker.fix}` : ""}
+                      </div>
+                    ) : (
+                      <div className="settings-empty-inline">
+                        {vaultBroker?.detail ??
+                          "Optional companion (`bsv`) not detected. Built-in Credential Key Vault above remains active."}
+                      </div>
+                    )}
+                    <div>
+                      <button
+                        type="button"
+                        className="hud-btn"
+                        onClick={() => {
+                          const reqSeq = ++brokerReqSeqRef.current;
+                          void invoke<Record<string, unknown>>("hive_settings_vault_broker_get")
+                            .then((res) => {
+                              if (reqSeq === brokerReqSeqRef.current) {
+                                setVaultBroker(res as typeof vaultBroker);
+                              }
+                            })
+                            .catch((err) => {
+                              if (reqSeq === brokerReqSeqRef.current) {
+                                setVaultBroker({
+                                  ok: false,
+                                  installed: false,
+                                  status: "error",
+                                  detail: `Refresh failed: ${String(err)}`,
+                                });
+                              }
+                            });
+                        }}
+                      >
+                        Refresh Broker
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -2164,7 +2213,9 @@ export function SettingsPane({
                             ? "var(--status-ok)"
                             : chk.status === "warn"
                               ? "var(--status-warn)"
-                              : "var(--status-err)",
+                              : chk.status === "info"
+                                ? "var(--text-muted)"
+                                : "var(--status-err)",
                         flexShrink: 0,
                       }}
                     />
