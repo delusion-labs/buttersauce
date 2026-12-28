@@ -105,10 +105,8 @@ fn parse_portal_file_uri(output: &str) -> Option<std::path::PathBuf> {
 /// Native Wayland screen capture backend (`grim` for Sway/Hyprland/wlroots,
 /// falling back to `xdg-desktop-portal` Screenshot over session D-Bus).
 pub fn capture_wayland_jpeg() -> Result<(FocusedWindow, Vec<u8>), String> {
-    let tmp = std::env::temp_dir().join(format!(
-        "buttersauce-wayland-{}.jpg",
-        uuid::Uuid::new_v4()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("buttersauce-wayland-{}.jpg", uuid::Uuid::new_v4()));
     let tmp_str = tmp.to_string_lossy().into_owned();
     // 1. wlroots / Sway / Hyprland native fast-path via `grim`
     if let Ok(out) = buttersauce_sandbox::run("grim", &["-t", "jpeg", "-q", "80", &tmp_str]) {
@@ -154,8 +152,8 @@ pub fn capture_wayland_jpeg() -> Result<(FocusedWindow, Vec<u8>), String> {
         if out.success {
             if let Some(path) = parse_portal_file_uri(&out.stdout) {
                 if path.is_file() {
-                    let bytes = std::fs::read(&path)
-                        .map_err(|e| format!("read portal screenshot: {e}"))?;
+                    let bytes =
+                        std::fs::read(&path).map_err(|e| format!("read portal screenshot: {e}"))?;
                     let img = image::load_from_memory(&bytes)
                         .map_err(|e| format!("decode portal screenshot: {e}"))?
                         .to_rgb8();
@@ -196,7 +194,10 @@ fn pick_non_self_window(conn: &RustConnection, screen_num: usize) -> Option<Focu
     let root = conn.setup().roots.get(screen_num)?.root;
     let stacking = intern(conn, b"_NET_CLIENT_LIST_STACKING")
         .ok()
-        .and_then(|atom| conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 256).ok())
+        .and_then(|atom| {
+            conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 256)
+                .ok()
+        })
         .and_then(|c| c.reply().ok())
         .and_then(|r| r.value32().map(|v| v.collect::<Vec<u32>>()))
         .unwrap_or_default();
@@ -205,7 +206,10 @@ fn pick_non_self_window(conn: &RustConnection, screen_num: usize) -> Option<Focu
     } else {
         intern(conn, b"_NET_CLIENT_LIST")
             .ok()
-            .and_then(|atom| conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 256).ok())
+            .and_then(|atom| {
+                conn.get_property(false, root, atom, AtomEnum::WINDOW, 0, 256)
+                    .ok()
+            })
             .and_then(|c| c.reply().ok())
             .and_then(|r| r.value32().map(|v| v.collect::<Vec<u32>>()))
             .unwrap_or_default()
@@ -251,7 +255,9 @@ fn pick_non_self_window(conn: &RustConnection, screen_num: usize) -> Option<Focu
     None
 }
 
-pub fn capture_window_or_root_jpeg(target_id: Option<u32>) -> Result<(FocusedWindow, Vec<u8>), String> {
+pub fn capture_window_or_root_jpeg(
+    target_id: Option<u32>,
+) -> Result<(FocusedWindow, Vec<u8>), String> {
     let (conn, screen_num) = match connect() {
         Ok(pair) => pair,
         Err(x11_err) => {
@@ -428,15 +434,7 @@ fn grab_rgb(
     height: u16,
 ) -> Result<RgbImage, String> {
     let reply = conn
-        .get_image(
-            ImageFormat::Z_PIXMAP,
-            window,
-            0,
-            0,
-            width,
-            height,
-            u32::MAX,
-        )
+        .get_image(ImageFormat::Z_PIXMAP, window, 0, 0, width, height, u32::MAX)
         .map_err(|err| format!("window image request failed: {err}"))?
         .reply()
         .map_err(|err| format!("window image reply failed: {err}"))?;
@@ -472,9 +470,7 @@ fn zpixmap_to_rgb(
     }
     let bytes_per_pixel = usize::from(bits_per_pixel / 8);
     if !matches!(bytes_per_pixel, 3 | 4) {
-        return Err(format!(
-            "unsupported X11 bits per pixel {bits_per_pixel}"
-        ));
+        return Err(format!("unsupported X11 bits per pixel {bits_per_pixel}"));
     }
     let stride = scanline_stride(width, bits_per_pixel, scanline_pad)?;
     let needed = stride

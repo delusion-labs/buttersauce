@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use buttersauce_events::ButtersauceEvent;
 use base64::Engine;
+use buttersauce_events::ButtersauceEvent;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use uuid::Uuid;

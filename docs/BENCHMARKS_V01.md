@@ -76,6 +76,8 @@ An earlier same-day run scored `87 / 100` because GPU throttle made `LOCAL_ONLY`
 
 **Measured:** `2026-12-28` on this workstation. GPU is an RTX 3060 with `12288 MB` VRAM, so this is a 12 GB card running an 8 GB-class model set, not an 8 GB laptop.
 
+**8 GB laptop status:** this host has one GPU (`NVIDIA GeForce RTX 3060`, `12288 MiB`). No 8 GB laptop or 8 GB discrete GPU is attached, so an 8 GB laptop measurement was not taken and is not claimed.
+
 **Required Ollama flags (both):**
 ```bash
 export OLLAMA_FLASH_ATTENTION=1

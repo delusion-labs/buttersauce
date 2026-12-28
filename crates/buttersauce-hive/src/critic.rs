@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::{info, warn};
 
 use crate::llm::{ProviderPool, Tier};
@@ -97,11 +97,13 @@ async fn diagnose_file(path: &str, pool: &ProviderPool) -> Result<serde_json::Va
     // Prefer rustc --crate-type lib -o /dev/null for .rs syntax/type quick check
     let mut compiler_err = String::new();
     if path.ends_with(".rs") {
-        let tmp = std::env::temp_dir().join(format!("buttersauce-critic-{}.rs", uuid::Uuid::new_v4()));
+        let tmp =
+            std::env::temp_dir().join(format!("buttersauce-critic-{}.rs", uuid::Uuid::new_v4()));
         tokio::fs::write(&tmp, &src)
             .await
             .map_err(|e| format!("write critic temp file: {e}"))?;
-        let rlib = std::env::temp_dir().join(format!("buttersauce-critic-{}.rlib", uuid::Uuid::new_v4()));
+        let rlib =
+            std::env::temp_dir().join(format!("buttersauce-critic-{}.rlib", uuid::Uuid::new_v4()));
         let rlib_s = rlib.display().to_string();
         let tmp_s = tmp.display().to_string();
         let out_res = buttersauce_sandbox::run_async(

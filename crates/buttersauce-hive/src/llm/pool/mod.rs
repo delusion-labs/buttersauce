@@ -287,7 +287,11 @@ impl ProviderPool {
     pub async fn reload_from_settings(&self, cfg: &crate::settings_api::ModelsSettingsFile) {
         let role_pairs: [(&str, Tier, &str); 4] = [
             ("worker", Tier::DeepReasoning, cfg.roles.worker.as_str()),
-            ("planner_critic", Tier::DeepReasoning, cfg.roles.planner_critic.as_str()),
+            (
+                "planner_critic",
+                Tier::DeepReasoning,
+                cfg.roles.planner_critic.as_str(),
+            ),
             ("fast_voice", Tier::FastVoice, cfg.roles.fast_voice.as_str()),
             ("vision", Tier::Vision, cfg.roles.vision.as_str()),
         ];
@@ -337,7 +341,10 @@ impl ProviderPool {
             Ok(mut guard) => *guard = next,
             Err(poisoned) => *poisoned.into_inner() = next,
         }
-        info!(count, "ProviderPool hot-reloaded dynamic role overrides from settings");
+        info!(
+            count,
+            "ProviderPool hot-reloaded dynamic role overrides from settings"
+        );
     }
 
     pub fn client_ref(&self) -> &reqwest::Client {

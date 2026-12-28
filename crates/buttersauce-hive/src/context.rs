@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use serde::Serialize;
 use tokio::sync::RwLock;
 use tracing::info;

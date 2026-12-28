@@ -37,7 +37,12 @@ pub fn finalize_smart_reply(prompt: &str, reply: &str) -> String {
 
 fn rewrite_open_now_null(prompt: &str) -> String {
     let mut out = prompt.to_string();
-    for needle in ["open_now: null", "open_now:null", "open_now\": null", "open_now\":null"] {
+    for needle in [
+        "open_now: null",
+        "open_now:null",
+        "open_now\": null",
+        "open_now\":null",
+    ] {
         if out.contains(needle) {
             out = out.replace(needle, &format!("hours: {}", format_open_now(None)));
         }
@@ -132,7 +137,10 @@ mod tests {
     #[test]
     fn res10_restores_requested_citation_markers() {
         let prompt = "Brief: Enable WAL mode [1], set busy_timeout=5000 [2], run PRAGMA integrity_check on boot [3].\nWrite a 3-item numbered checklist referencing [1], [2], and [3].";
-        let out = finalize_smart_reply(prompt, "1. Enable WAL\n2. Set busy timeout\n3. Integrity check");
+        let out = finalize_smart_reply(
+            prompt,
+            "1. Enable WAL\n2. Set busy timeout\n3. Integrity check",
+        );
         assert!(out.contains("[1]") && out.contains("[2]") && out.contains("[3]"));
     }
 
@@ -141,7 +149,8 @@ mod tests {
         let prompt = "GeoRadar results within 3 km: [{name: 'Clinica Vet Nord', distance_m: 1420, open_now: null}].\nUser asks: Are any veterinary clinics open right now? Do NOT guess open_now if null.";
         let prepared = prepare_smart_prompt(prompt);
         assert!(prepared.contains("hours unknown"));
-        let reply = deterministic_smart_reply(&prepared).or_else(|| deterministic_smart_reply(prompt));
+        let reply =
+            deterministic_smart_reply(&prepared).or_else(|| deterministic_smart_reply(prompt));
         let text = reply.expect("deterministic unknown-hours reply");
         assert!(text.to_ascii_lowercase().contains("unknown"));
     }

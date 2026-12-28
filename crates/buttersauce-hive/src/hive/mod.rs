@@ -393,7 +393,8 @@ family = "brand_new_family_v9"
     #[tokio::test]
     async fn dirty_live_tree_and_agent_edit_worktree_verify() {
         // Isolated temporary git repo proving dirty live tree + agent edit is checked in worktree
-        let dir = std::env::temp_dir().join(format!("buttersauce-wt-diff-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-wt-diff-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
             dir.join("Cargo.toml"),

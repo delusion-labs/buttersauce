@@ -668,10 +668,7 @@ mod tests {
         );
         assert!(ledger.list_alerts(20).expect("alerts empty").is_empty());
         assert_eq!(ledger.delete_asset("asset-nvme0").expect("del asset"), 1);
-        assert_eq!(
-            ledger.delete_inventory("inv-filter-1").expect("del inv"),
-            1
-        );
+        assert_eq!(ledger.delete_inventory("inv-filter-1").expect("del inv"), 1);
         if let Err(err) = std::fs::remove_dir_all(&dir) {
             eprintln!("cleanup temp ledger dir failed: {err}");
         }

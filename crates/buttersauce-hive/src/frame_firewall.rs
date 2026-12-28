@@ -94,7 +94,8 @@ pub async fn warmup_local_vision() {
         tracing::warn!("vision warmup skipped: http client unavailable");
         return;
     };
-    let vlm = std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".into());
+    let vlm =
+        std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".into());
     for i in 0..5 {
         let body = serde_json::json!({
             "model": vlm,

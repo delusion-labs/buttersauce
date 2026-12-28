@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use buttersauce_blackboard::BlackboardClient;
-use buttersauce_events::{ButtersauceEvent, BusOp, BusTopic};
+use buttersauce_events::{BusOp, BusTopic, ButtersauceEvent};
 use serde_json::json;
 
 fn home_dir() -> std::path::PathBuf {
@@ -73,9 +73,12 @@ async fn gauntlet_stages_1_through_7() {
     let p99 = percentile_ms(&latencies_ms, 0.99);
 
     // Stage 2: Parallel Git Worktree isolation (temp repo in /tmp)
-    let wt_root =
-        std::env::temp_dir().join(format!("buttersauce-gauntlet-repo-{}", uuid::Uuid::new_v4()));
-    let wt_dir = std::env::temp_dir().join(format!("buttersauce-wt-gauntlet-{}", uuid::Uuid::new_v4()));
+    let wt_root = std::env::temp_dir().join(format!(
+        "buttersauce-gauntlet-repo-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let wt_dir =
+        std::env::temp_dir().join(format!("buttersauce-wt-gauntlet-{}", uuid::Uuid::new_v4()));
     let stage2_ok = (|| -> Result<bool, String> {
         std::fs::create_dir_all(&wt_root).map_err(|e| format!("create wt_root: {e}"))?;
         let init = buttersauce_sandbox::run_in("git", &["init", "-q"], Some(&wt_root))?;

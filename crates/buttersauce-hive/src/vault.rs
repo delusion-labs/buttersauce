@@ -53,7 +53,14 @@ pub fn mask_secret(raw: &str) -> String {
         return "••••".to_string();
     }
     let prefix: String = chars.iter().take(3).collect();
-    let suffix: String = chars.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let suffix: String = chars
+        .iter()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{prefix}••••{suffix}")
 }
 
@@ -80,7 +87,9 @@ pub fn fallback_file_path() -> PathBuf {
 
 fn secret_service_available() -> bool {
     if matches!(
-        std::env::var("BUTTERSAUCE_VAULT_FORCE_FILE").ok().as_deref(),
+        std::env::var("BUTTERSAUCE_VAULT_FORCE_FILE")
+            .ok()
+            .as_deref(),
         Some("1") | Some("true")
     ) {
         return false;
@@ -178,7 +187,13 @@ pub async fn get_secret(provider_raw: &str) -> Option<String> {
     if secret_service_available() {
         if let Ok(out) = buttersauce_sandbox::run_async(
             "secret-tool",
-            &["lookup", "service", "buttersauce-vault", "provider", &provider],
+            &[
+                "lookup",
+                "service",
+                "buttersauce-vault",
+                "provider",
+                &provider,
+            ],
         )
         .await
         {
@@ -199,7 +214,13 @@ pub async fn revoke_key(provider_raw: &str) -> Result<Value, String> {
     if secret_service_available() {
         if let Err(err) = buttersauce_sandbox::run_async(
             "secret-tool",
-            &["clear", "service", "buttersauce-vault", "provider", &provider],
+            &[
+                "clear",
+                "service",
+                "buttersauce-vault",
+                "provider",
+                &provider,
+            ],
         )
         .await
         {

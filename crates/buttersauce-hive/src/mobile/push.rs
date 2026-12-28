@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::{info, warn};
 
 /// Subscribe to hive events and POST deep-link payloads to BUTTERSAUCE_IPHONE_PUSH_URL
@@ -29,7 +29,8 @@ pub async fn run_mobile_push(bb: Arc<Blackboard>) {
     };
 
     info!(%url, "mobile push online");
-    bb.emit(ButtersauceEvent::heartbeat("mobile_push", true)).await;
+    bb.emit(ButtersauceEvent::heartbeat("mobile_push", true))
+        .await;
     let mut rx = bb.subscribe();
     while let Ok(ev) = rx.recv().await {
         match ev {

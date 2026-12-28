@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, AudioCommand, BusTopic, TraceEvent};
+use buttersauce_events::{AudioCommand, BusTopic, ButtersauceEvent, TraceEvent};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -1154,7 +1154,8 @@ async fn persist_brain_record(
     domain: &str,
     payload: &serde_json::Value,
 ) -> Result<(), String> {
-    let workspace = buttersauce_omniscience::shared_workspace().map_err(|error| error.to_string())?;
+    let workspace =
+        buttersauce_omniscience::shared_workspace().map_err(|error| error.to_string())?;
     let content = serde_json::to_string(payload).map_err(|error| error.to_string())?;
     workspace
         .insert_record_and_notify(bb, domain, &content, "brain", payload)
@@ -1213,7 +1214,8 @@ mod tests {
 
     #[test]
     fn record_failed_turn_persists_error_row_in_turn_log() {
-        let dir = std::env::temp_dir().join(format!("buttersauce-brain-err-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-brain-err-{}", uuid::Uuid::new_v4()));
         if let Err(err) = std::fs::create_dir_all(&dir) {
             panic!("mkdir temp dir failed: {err}");
         }

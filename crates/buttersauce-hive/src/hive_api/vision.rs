@@ -351,9 +351,11 @@ async fn run_vision_analyze_raw(source: &str, prompt: &str) -> Result<Value, Str
             .is_none_or(|a| a.is_empty())
         {
             if crate::screen_session::is_on() {
-                if let Err(err) =
-                    buttersauce_sandbox::run_async("systemctl", &["--user", "start", "buttersauce-camera"])
-                        .await
+                if let Err(err) = buttersauce_sandbox::run_async(
+                    "systemctl",
+                    &["--user", "start", "buttersauce-camera"],
+                )
+                .await
                 {
                     tracing::warn!(%err, "failed starting buttersauce-camera.service on demand");
                 }
@@ -435,10 +437,9 @@ async fn run_vision_analyze_raw(source: &str, prompt: &str) -> Result<Value, Str
         }
 
         if frames.is_empty() {
-            if let Ok(r) =
-                crate::vision::cam_get(client, "http://127.0.0.1:8765/stream/camera.jpg")
-                    .send()
-                    .await
+            if let Ok(r) = crate::vision::cam_get(client, "http://127.0.0.1:8765/stream/camera.jpg")
+                .send()
+                .await
             {
                 if r.status().is_success() {
                     if let Ok(b) = r.bytes().await {
@@ -817,7 +818,8 @@ struct OllamaVisionReq<'a> {
 }
 
 async fn run_ollama_vision_with_frames(req: OllamaVisionReq<'_>) -> Result<Value, String> {
-    let vlm = std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".into());
+    let vlm =
+        std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".into());
     let images: Vec<&str> = if req.frames.len() >= 2 {
         vec![
             req.frames[0].b64.as_str(),

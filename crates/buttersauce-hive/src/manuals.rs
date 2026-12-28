@@ -119,7 +119,11 @@ async fn extract_pdf_pages(pdf_path: &Path) -> Result<(Vec<(i64, String)>, usize
     let pdf_str = pdf_path.to_string_lossy().to_string();
     let out = buttersauce_sandbox::run_async("pdftotext", &[pdf_str.as_str(), "-"]).await?;
     if !out.success {
-        return Err(format!("pdftotext failed (exit {}): {}", out.code, out.stderr.trim()));
+        return Err(format!(
+            "pdftotext failed (exit {}): {}",
+            out.code,
+            out.stderr.trim()
+        ));
     }
 
     // `pdftotext` separates pages with ASCII form-feed `\x0c`.
@@ -140,7 +144,8 @@ async fn extract_pdf_pages(pdf_path: &Path) -> Result<(Vec<(i64, String)>, usize
     let mut ocr_pages = 0usize;
 
     // OCR fallback for scanned pages (bounded to first 12 scanned pages per import for responsiveness).
-    let tmp_dir = std::env::temp_dir().join(format!("buttersauce-pdf-ocr-{}", uuid::Uuid::new_v4()));
+    let tmp_dir =
+        std::env::temp_dir().join(format!("buttersauce-pdf-ocr-{}", uuid::Uuid::new_v4()));
     let mut created_tmp = false;
 
     for (idx, text) in raw_pages.into_iter().enumerate() {
@@ -172,14 +177,11 @@ async fn extract_pdf_pages(pdf_path: &Path) -> Result<(Vec<(i64, String)>, usize
                     if ppm.success {
                         // Find generated PNG file matching `p<N>-*.png`
                         if let Ok(rd) = std::fs::read_dir(&tmp_dir) {
-                            let png_path = rd
-                                .flatten()
-                                .map(|e| e.path())
-                                .find(|p| {
-                                    p.file_name()
-                                        .and_then(|n| n.to_str())
-                                        .is_some_and(|n| n.starts_with(&format!("p{page_num}-")) && n.ends_with(".png"))
-                                });
+                            let png_path = rd.flatten().map(|e| e.path()).find(|p| {
+                                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                                    n.starts_with(&format!("p{page_num}-")) && n.ends_with(".png")
+                                })
+                            });
                             if let Some(img) = png_path {
                                 let img_str = img.to_string_lossy().to_string();
                                 if let Ok(ocr) = buttersauce_sandbox::run_async(
@@ -247,8 +249,12 @@ pub async fn import_pdf_bytes(
 
     let manual_id = format!("man-{}", &sha256[..12]);
     let cat_dir = manuals_dir().join(category);
-    std::fs::create_dir_all(&cat_dir)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("mkdir manuals/{category}: {e}")))?;
+    std::fs::create_dir_all(&cat_dir).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("mkdir manuals/{category}: {e}"),
+        )
+    })?;
     let dest_path = cat_dir.join(format!("{manual_id}.pdf"));
     std::fs::write(&dest_path, pdf_bytes)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("write pdf: {e}")))?;
@@ -262,10 +268,18 @@ pub async fn import_pdf_bytes(
     let dest_str = dest_path.to_string_lossy().to_string();
 
     let conn = open_db().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    conn.execute("DELETE FROM manual_chunks_fts WHERE manual_id = ?1", params![&manual_id])
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("clear fts: {e}")))?;
+    conn.execute(
+        "DELETE FROM manual_chunks_fts WHERE manual_id = ?1",
+        params![&manual_id],
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("clear fts: {e}")))?;
     conn.execute("DELETE FROM manuals WHERE id = ?1", params![&manual_id])
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("clear manual: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("clear manual: {e}"),
+            )
+        })?;
 
     conn.execute(
         "INSERT INTO manuals (id, title, filename, category, asset_tag, sha256, page_count, ocr_pages, file_path, created_at_ms)
@@ -375,7 +389,10 @@ pub async fn manuals_import_post(Json(body): Json<Value>) -> impl IntoResponse {
         .and_then(Value::as_str)
         .unwrap_or("manual.pdf");
     let title = body.get("title").and_then(Value::as_str).unwrap_or("");
-    let category = body.get("category").and_then(Value::as_str).unwrap_or("home");
+    let category = body
+        .get("category")
+        .and_then(Value::as_str)
+        .unwrap_or("home");
     let asset_tag = body.get("asset_tag").and_then(Value::as_str).unwrap_or("");
 
     let pdf_bytes: Vec<u8> = if let Some(b64) = body.get("pdf_base64").and_then(Value::as_str) {
@@ -461,7 +478,9 @@ pub fn search_manuals_sync(
          LIMIT ?2"
     };
 
-    let mut stmt = conn.prepare(sql).map_err(|e| format!("prepare search: {e}"))?;
+    let mut stmt = conn
+        .prepare(sql)
+        .map_err(|e| format!("prepare search: {e}"))?;
     let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<Value> {
         let filename: String = r.get(2)?;
         let page_start: i64 = r.get(6)?;
@@ -543,7 +562,10 @@ pub async fn manuals_delete(AxumPath(id): AxumPath<String>) -> impl IntoResponse
             |r| r.get(0),
         )
         .ok();
-    if let Err(e) = conn.execute("DELETE FROM manual_chunks_fts WHERE manual_id = ?1", params![&id]) {
+    if let Err(e) = conn.execute(
+        "DELETE FROM manual_chunks_fts WHERE manual_id = ?1",
+        params![&id],
+    ) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"ok": false, "error": format!("delete fts: {e}")})),
@@ -611,7 +633,9 @@ mod tests {
         add_obj(7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
 
         let xref_pos = buf.len();
-        buf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes());
+        buf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+        );
         for off in &offsets {
             buf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
@@ -627,7 +651,8 @@ mod tests {
 
     #[tokio::test]
     async fn import_real_multipage_pdf_and_search_exact_page_citation() {
-        let tmp = std::env::temp_dir().join(format!("buttersauce-manuals-test-{}", uuid::Uuid::new_v4()));
+        let tmp =
+            std::env::temp_dir().join(format!("buttersauce-manuals-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&tmp).unwrap();
         let prev = std::env::var_os("BUTTERSAUCE_DATA_DIR");
         std::env::set_var("BUTTERSAUCE_DATA_DIR", &tmp);
@@ -669,4 +694,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
-

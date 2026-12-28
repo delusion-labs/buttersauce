@@ -633,7 +633,8 @@ async fn run_verify_with_cargo(cmd: &str, cwd: &std::path::Path) -> Result<(), S
         // Non-code DAG node: task exit status is the proof.
         return Ok(());
     }
-    let check = buttersauce_sandbox::run_async_in("cargo", &["check", "--quiet"], Some(cwd)).await?;
+    let check =
+        buttersauce_sandbox::run_async_in("cargo", &["check", "--quiet"], Some(cwd)).await?;
     if !check.success {
         return Err(format!(
             "{}
@@ -641,8 +642,8 @@ async fn run_verify_with_cargo(cmd: &str, cwd: &std::path::Path) -> Result<(), S
             check.stderr, check.stdout
         ));
     }
-    let test =
-        buttersauce_sandbox::run_async_in("cargo", &["test", "--lib", "--quiet"], Some(cwd)).await?;
+    let test = buttersauce_sandbox::run_async_in("cargo", &["test", "--lib", "--quiet"], Some(cwd))
+        .await?;
     if test.success {
         Ok(())
     } else {

@@ -260,8 +260,10 @@ mod tests {
     use std::path::Path;
 
     fn test_pool(max_concurrent: usize, timeout_ms: u64) -> CliWorkerPool {
-        let sock =
-            std::env::temp_dir().join(format!("buttersauce-worker-test-{}.sock", uuid::Uuid::new_v4()));
+        let sock = std::env::temp_dir().join(format!(
+            "buttersauce-worker-test-{}.sock",
+            uuid::Uuid::new_v4()
+        ));
         let bb = Arc::new(Blackboard::new(sock));
         CliWorkerPool::new(bb, max_concurrent, Duration::from_millis(timeout_ms))
     }
@@ -276,9 +278,9 @@ mod tests {
         assert!(matches!(err, WorkerError::Timeout(_)));
         assert_eq!(pool.available_permits(), 2);
         let recent = pool.bb.recent(10).await;
-        assert!(recent
-            .iter()
-            .any(|event| matches!(event, ButtersauceEvent::Job { status, .. } if status == "error")));
+        assert!(recent.iter().any(
+            |event| matches!(event, ButtersauceEvent::Job { status, .. } if status == "error")
+        ));
     }
 
     #[tokio::test]
@@ -321,7 +323,9 @@ mod tests {
             .recent(10)
             .await
             .into_iter()
-            .filter(|event| matches!(event, ButtersauceEvent::Job { status, .. } if status == "done"))
+            .filter(
+                |event| matches!(event, ButtersauceEvent::Job { status, .. } if status == "done"),
+            )
             .count();
         assert_eq!(completed, 3);
     }

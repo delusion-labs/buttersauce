@@ -191,7 +191,10 @@ pub async fn sentinel_cargo_check_post(Json(body): Json<Value>) -> impl IntoResp
     if let Some(en) = body.get("cargo_check_enabled").and_then(Value::as_bool) {
         SENTINEL_CARGO_ENABLED.store(en, Ordering::SeqCst);
     }
-    let run_now = body.get("run_now").and_then(Value::as_bool).unwrap_or(false);
+    let run_now = body
+        .get("run_now")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if !run_now {
         return (
             StatusCode::OK,
@@ -211,8 +214,12 @@ pub async fn sentinel_cargo_check_post(Json(body): Json<Value>) -> impl IntoResp
         }
     };
     let t0 = Instant::now();
-    match buttersauce_sandbox::run_async_in("cargo", &["check", "--message-format=json"], Some(&repo))
-        .await
+    match buttersauce_sandbox::run_async_in(
+        "cargo",
+        &["check", "--message-format=json"],
+        Some(&repo),
+    )
+    .await
     {
         Ok(out) => {
             let mut diags = Vec::new();
@@ -222,10 +229,15 @@ pub async fn sentinel_cargo_check_post(Json(body): Json<Value>) -> impl IntoResp
                         let msg = &val["message"];
                         let level = msg.get("level").and_then(Value::as_str).unwrap_or("");
                         if level == "error" || level == "warning" {
-                            let text = msg.get("message").and_then(Value::as_str).unwrap_or("").trim();
+                            let text = msg
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .trim();
                             let span = &msg["spans"][0];
                             let file = span.get("file_name").and_then(Value::as_str).unwrap_or("");
-                            let line_no = span.get("line_start").and_then(Value::as_u64).unwrap_or(0);
+                            let line_no =
+                                span.get("line_start").and_then(Value::as_u64).unwrap_or(0);
                             if !text.is_empty() {
                                 diags.push(json!({
                                     "level": level,
@@ -315,7 +327,9 @@ pub async fn skills_upsert_post(
     if name.len() < 3 || recipe.len() < 8 {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "skill name (>=3 chars) and recipe (>=8 chars) required" })),
+            Json(
+                json!({ "ok": false, "error": "skill name (>=3 chars) and recipe (>=8 chars) required" }),
+            ),
         );
     }
     let Some(mem) = &state.memory else {
@@ -326,8 +340,10 @@ pub async fn skills_upsert_post(
     };
     let mem = mem.clone();
     let name_out = name.clone();
-    match tokio::task::spawn_blocking(move || mem.upsert_skill_verified(&name, &recipe, None, verified))
-        .await
+    match tokio::task::spawn_blocking(move || {
+        mem.upsert_skill_verified(&name, &recipe, None, verified)
+    })
+    .await
     {
         Ok(Ok(())) => (
             StatusCode::OK,
@@ -460,7 +476,12 @@ pub fn inspect_wav_bytes(bytes: &[u8]) -> Result<Value, String> {
     let mut data_slice: &[u8] = &bytes[44..];
     while pos + 8 <= bytes.len() {
         let cid = &bytes[pos..pos + 4];
-        let clen = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+        let clen = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
         if cid == b"data" {
             let start = pos + 8;
             let end = (start + clen).min(bytes.len());
@@ -555,7 +576,11 @@ pub fn collect_voice_status(data_root: &Path, eval_root: &Path) -> Value {
                         .get("samples")
                         .and_then(Value::as_array)
                         .map(Vec::len)
-                        .or_else(|| val.get("embeddings").and_then(Value::as_array).map(Vec::len))
+                        .or_else(|| {
+                            val.get("embeddings")
+                                .and_then(Value::as_array)
+                                .map(Vec::len)
+                        })
                         .or_else(|| val.as_array().map(Vec::len))
                         .unwrap_or(1);
                     let role = settings
@@ -634,7 +659,9 @@ pub async fn voice_settings_post(Json(body): Json<Value>) -> impl IntoResponse {
         if !(0.15..=0.90).contains(&th) {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(json!({ "ok": false, "error": "cosine_threshold must be between 0.15 and 0.90" })),
+                Json(
+                    json!({ "ok": false, "error": "cosine_threshold must be between 0.15 and 0.90" }),
+                ),
             );
         }
         cfg.cosine_threshold = (th * 100.0).round() / 100.0;
@@ -666,7 +693,11 @@ pub async fn voice_settings_post(Json(body): Json<Value>) -> impl IntoResponse {
 }
 
 pub async fn voice_scan_folder_post(Json(body): Json<Value>) -> impl IntoResponse {
-    let folder_req = body.get("folder").and_then(Value::as_str).unwrap_or("").trim();
+    let folder_req = body
+        .get("folder")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if folder_req.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
@@ -775,16 +806,25 @@ async fn call_audio_verify_rpc(
     w.write_all(payload.as_bytes())
         .await
         .map_err(|e| format!("write rpc: {e}"))?;
-    w.shutdown().await.map_err(|e| format!("shutdown rpc: {e}"))?;
+    w.shutdown()
+        .await
+        .map_err(|e| format!("shutdown rpc: {e}"))?;
     let mut reader = BufReader::new(r);
     let mut line = String::new();
-    tokio::time::timeout(std::time::Duration::from_secs(25), reader.read_line(&mut line))
-        .await
-        .map_err(|_| "rpc response timeout".to_string())?
-        .map_err(|e| format!("read rpc: {e}"))?;
-    let val: Value = serde_json::from_str(line.trim()).map_err(|e| format!("parse rpc json: {e}"))?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(25),
+        reader.read_line(&mut line),
+    )
+    .await
+    .map_err(|_| "rpc response timeout".to_string())?
+    .map_err(|e| format!("read rpc: {e}"))?;
+    let val: Value =
+        serde_json::from_str(line.trim()).map_err(|e| format!("parse rpc json: {e}"))?;
     if val.get("ok").and_then(Value::as_bool) != Some(true) {
-        let msg = val.get("error").and_then(Value::as_str).unwrap_or("rpc error");
+        let msg = val
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("rpc error");
         return Err(msg.to_string());
     }
     Ok(val)
@@ -833,7 +873,13 @@ pub async fn voice_test_verify_post(Json(body): Json<Value>) -> impl IntoRespons
 
     let rpc_sock = audio_verify_sock_path();
     let secret = crate::mobile::bus_secret();
-    let rpc_res = call_audio_verify_rpc(&rpc_sock, &secret, wav_b64, settings.cosine_threshold as f32).await;
+    let rpc_res = call_audio_verify_rpc(
+        &rpc_sock,
+        &secret,
+        wav_b64,
+        settings.cosine_threshold as f32,
+    )
+    .await;
     match rpc_res {
         Ok(mut val) => {
             if let Some(obj) = val.as_object_mut() {
@@ -875,8 +921,18 @@ pub async fn skills_run_post(
     State(state): State<MobileState>,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
-    let name = body.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let input = body.get("input").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let input = body
+        .get("input")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if name.is_empty() || input.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
@@ -903,7 +959,10 @@ pub async fn skills_run_post(
             Json(json!({ "ok": false, "error": format!("skill '{name}' not found") })),
         );
     };
-    let recipe = skill_obj.get("recipe").and_then(Value::as_str).unwrap_or("");
+    let recipe = skill_obj
+        .get("recipe")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let t0 = Instant::now();
     let req = crate::mobile::MobileAskRequest {
         text: format!("Execute skill '{name}'.\nProcedure: {recipe}\n\nUser input: {input}"),
@@ -918,7 +977,9 @@ pub async fn skills_run_post(
             let val = serde_json::to_value(&resp).unwrap_or_else(|_| json!({}));
             let mem_ok = mem.clone();
             let n_ok = name.clone();
-            if let Err(err) = tokio::task::spawn_blocking(move || mem_ok.record_skill_outcome(&n_ok, true)).await {
+            if let Err(err) =
+                tokio::task::spawn_blocking(move || mem_ok.record_skill_outcome(&n_ok, true)).await
+            {
                 tracing::warn!(%err, "record_skill_outcome join failed");
             }
             (
@@ -935,7 +996,10 @@ pub async fn skills_run_post(
         Err(err) => {
             let mem_fail = mem.clone();
             let n_fail = name.clone();
-            if let Err(err) = tokio::task::spawn_blocking(move || mem_fail.record_skill_outcome(&n_fail, false)).await {
+            if let Err(err) =
+                tokio::task::spawn_blocking(move || mem_fail.record_skill_outcome(&n_fail, false))
+                    .await
+            {
                 tracing::warn!(%err, "record_skill_outcome join failed");
             }
             (
@@ -947,7 +1011,12 @@ pub async fn skills_run_post(
 }
 
 pub async fn skills_distill_post(Json(body): Json<Value>) -> impl IntoResponse {
-    let turn_id = body.get("turn_id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let turn_id = body
+        .get("turn_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if turn_id.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
@@ -1123,7 +1192,9 @@ pub async fn skills_import_post(
     } else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "error": "expected { skills: [...] } or single skill object" })),
+            Json(
+                json!({ "ok": false, "error": "expected { skills: [...] } or single skill object" }),
+            ),
         );
     };
     let Some(mem) = &state.memory else {
@@ -1134,15 +1205,31 @@ pub async fn skills_import_post(
     };
     let mut imported = 0usize;
     for item in items {
-        let name = item.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let recipe = scrub_skill_text(item.get("recipe").and_then(Value::as_str).unwrap_or("").trim());
-        let verified = item.get("verified").and_then(Value::as_bool).unwrap_or(false);
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let recipe = scrub_skill_text(
+            item.get("recipe")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim(),
+        );
+        let verified = item
+            .get("verified")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         if name.len() < 3 || recipe.len() < 8 {
             continue;
         }
         let m = mem.clone();
         if matches!(
-            tokio::task::spawn_blocking(move || m.upsert_skill_verified(&name, &recipe, None, verified)).await,
+            tokio::task::spawn_blocking(
+                move || m.upsert_skill_verified(&name, &recipe, None, verified)
+            )
+            .await,
             Ok(Ok(()))
         ) {
             imported += 1;
@@ -1211,13 +1298,50 @@ async fn resolve_ollama_stream_model(http: &reqwest::Client, ollama_base: &str) 
 fn prompt_needs_hive_tools(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
     [
-        "screen", "camera", "webcam", "see ", "look at", "describe what",
-        "open ", "launch ", "run ", "write ", "create ", "edit ", "save ",
-        "fix ", "build ", "test ", "read ", "check ",
-        "desktop", "downloads", "documents", "folder", "mini game", "game",
-        "cargo", "git ", "diff", "sandbox", "audit", "memory", "remember",
-        "skill", "phone", "pair ", "gpu", "cpu", "vram", "local", "weather",
-        "map", "sky", "nearby", "search ", "find ",
+        "screen",
+        "camera",
+        "webcam",
+        "see ",
+        "look at",
+        "describe what",
+        "open ",
+        "launch ",
+        "run ",
+        "write ",
+        "create ",
+        "edit ",
+        "save ",
+        "fix ",
+        "build ",
+        "test ",
+        "read ",
+        "check ",
+        "desktop",
+        "downloads",
+        "documents",
+        "folder",
+        "mini game",
+        "game",
+        "cargo",
+        "git ",
+        "diff",
+        "sandbox",
+        "audit",
+        "memory",
+        "remember",
+        "skill",
+        "phone",
+        "pair ",
+        "gpu",
+        "cpu",
+        "vram",
+        "local",
+        "weather",
+        "map",
+        "sky",
+        "nearby",
+        "search ",
+        "find ",
     ]
     .iter()
     .any(|kw| low.contains(kw))
@@ -1338,7 +1462,11 @@ pub async fn ask_stream_post(
                 ctx_blocks.push(format!("--- [PC File: {name}] ---\n{content}"));
             }
             if !ctx_blocks.is_empty() {
-                prompt = format!("{}\n\n[Attached File Context]\n{}", text, ctx_blocks.join("\n\n"));
+                prompt = format!(
+                    "{}\n\n[Attached File Context]\n{}",
+                    text,
+                    ctx_blocks.join("\n\n")
+                );
             }
         }
         if !folders.is_empty() {
@@ -1347,7 +1475,10 @@ pub async fn ask_stream_post(
                 let listed = crate::engine::desk_list_for_context(folder);
                 folder_blocks.push(format!("--- @Folder {folder} ---\n{listed}"));
             }
-            prompt = format!("{prompt}\n\n[Attached Folder Context]\n{}", folder_blocks.join("\n\n"));
+            prompt = format!(
+                "{prompt}\n\n[Attached Folder Context]\n{}",
+                folder_blocks.join("\n\n")
+            );
         }
         if attach_errors {
             let diagnostics = crate::engine::latest_diagnostics_for_context();
@@ -1381,128 +1512,135 @@ pub async fn ask_stream_post(
                 .connect_timeout(std::time::Duration::from_secs(3))
                 .build();
             if let Ok(http) = client {
-            let chosen_model = resolve_ollama_stream_model(&http, &ollama_base).await;
-            if let Some(model_name) = chosen_model {
-                let t_start = Instant::now();
-                let chat_url = format!("{ollama_base}/api/chat");
-                let body_req = json!({
-                    "model": model_name,
-                    "stream": true,
-                    "keep_alive": "10m",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "You are BUTTERSAUCE, a concise, accurate Linux workstation assistant. Answer directly using any attached workspace file context."
-                        },
-                        {
-                            "role": "user",
-                            "content": prompt
-                        }
-                    ]
-                });
-                if let Ok(mut resp) = http.post(&chat_url).json(&body_req).send().await {
-                    if resp.status().is_success() {
-                        let mut line_buf = String::new();
-                        let mut full_reply = String::new();
-                        let mut first_token_ms: Option<u64> = None;
-                        let mut delta_count: u64 = 0;
-                        let mut upstream_done = false;
-                        while let Ok(Some(bytes)) = resp.chunk().await {
-                            line_buf.push_str(&String::from_utf8_lossy(&bytes));
-                            while let Some(nl) = line_buf.find('\n') {
-                                let raw_line: String = line_buf.drain(..=nl).collect();
-                                let trimmed = raw_line.trim();
-                                if trimmed.is_empty() {
-                                    continue;
-                                }
-                                let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
-                                    continue;
-                                };
-                                if let Some(piece) = val
-                                    .get("message")
-                                    .and_then(|m| m.get("content"))
-                                    .and_then(Value::as_str)
-                                {
-                                    if !piece.is_empty() {
-                                        if first_token_ms.is_none() {
-                                            first_token_ms = Some(t_start.elapsed().as_millis() as u64);
-                                        }
-                                        delta_count += 1;
-                                        full_reply.push_str(piece);
-                                        if tx
-                                            .send(
-                                                Event::default()
-                                                    .event("token")
-                                                    .data(json!({"delta": piece}).to_string()),
-                                            )
-                                            .await
-                                            .is_err()
-                                        {
-                                            // Client disconnected / clicked Stop -> drop `resp` to cancel Ollama upstream!
-                                            return;
+                let chosen_model = resolve_ollama_stream_model(&http, &ollama_base).await;
+                if let Some(model_name) = chosen_model {
+                    let t_start = Instant::now();
+                    let chat_url = format!("{ollama_base}/api/chat");
+                    let body_req = json!({
+                        "model": model_name,
+                        "stream": true,
+                        "keep_alive": "10m",
+                        "messages": [
+                            {
+                                "role": "system",
+                                "content": "You are BUTTERSAUCE, a concise, accurate Linux workstation assistant. Answer directly using any attached workspace file context."
+                            },
+                            {
+                                "role": "user",
+                                "content": prompt
+                            }
+                        ]
+                    });
+                    if let Ok(mut resp) = http.post(&chat_url).json(&body_req).send().await {
+                        if resp.status().is_success() {
+                            let mut line_buf = String::new();
+                            let mut full_reply = String::new();
+                            let mut first_token_ms: Option<u64> = None;
+                            let mut delta_count: u64 = 0;
+                            let mut upstream_done = false;
+                            while let Ok(Some(bytes)) = resp.chunk().await {
+                                line_buf.push_str(&String::from_utf8_lossy(&bytes));
+                                while let Some(nl) = line_buf.find('\n') {
+                                    let raw_line: String = line_buf.drain(..=nl).collect();
+                                    let trimmed = raw_line.trim();
+                                    if trimmed.is_empty() {
+                                        continue;
+                                    }
+                                    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+                                        continue;
+                                    };
+                                    if let Some(piece) = val
+                                        .get("message")
+                                        .and_then(|m| m.get("content"))
+                                        .and_then(Value::as_str)
+                                    {
+                                        if !piece.is_empty() {
+                                            if first_token_ms.is_none() {
+                                                first_token_ms =
+                                                    Some(t_start.elapsed().as_millis() as u64);
+                                            }
+                                            delta_count += 1;
+                                            full_reply.push_str(piece);
+                                            if tx
+                                                .send(
+                                                    Event::default()
+                                                        .event("token")
+                                                        .data(json!({"delta": piece}).to_string()),
+                                                )
+                                                .await
+                                                .is_err()
+                                            {
+                                                // Client disconnected / clicked Stop -> drop `resp` to cancel Ollama upstream!
+                                                return;
+                                            }
                                         }
                                     }
+                                    if val.get("done").and_then(Value::as_bool) == Some(true) {
+                                        upstream_done = true;
+                                        break;
+                                    }
                                 }
-                                if val.get("done").and_then(Value::as_bool) == Some(true) {
-                                    upstream_done = true;
+                                if upstream_done {
                                     break;
                                 }
                             }
-                            if upstream_done {
-                                break;
-                            }
-                        }
-                        if upstream_done && !full_reply.trim().is_empty() {
-                            streamed_ok = true;
-                            let elapsed_ms = t_start.elapsed().as_millis() as u64;
-                            let turn_id = uuid::Uuid::new_v4().to_string();
-                            if let Some(store) = crate::turn_log::TurnLogStore::global() {
-                                let rec = crate::turn_log::TurnRecord {
-                                    turn_id: turn_id.clone(),
-                                    ts: jiff::Timestamp::now().to_string(),
-                                    source: "deck_stream".into(),
-                                    input_text: text.clone(),
-                                    task_class: "chat_stream".into(),
-                                    route: "ollama_stream".into(),
-                                    fast_path: true,
-                                    role_model: model_name.clone(),
-                                    family: "ollama".into(),
-                                    verifier_type: "none".into(),
-                                    verifier_passed: true,
-                                    escalated: false,
-                                    cost_usd: 0.0,
-                                    elapsed_ms,
-                                    speech: full_reply.clone(),
-                                };
-                                if let Err(err) = store.record(&rec) {
-                                    tracing::warn!(%err, "failed to persist streamed turn record");
+                            if upstream_done && !full_reply.trim().is_empty() {
+                                streamed_ok = true;
+                                let elapsed_ms = t_start.elapsed().as_millis() as u64;
+                                let turn_id = uuid::Uuid::new_v4().to_string();
+                                if let Some(store) = crate::turn_log::TurnLogStore::global() {
+                                    let rec = crate::turn_log::TurnRecord {
+                                        turn_id: turn_id.clone(),
+                                        ts: jiff::Timestamp::now().to_string(),
+                                        source: "deck_stream".into(),
+                                        input_text: text.clone(),
+                                        task_class: "chat_stream".into(),
+                                        route: "ollama_stream".into(),
+                                        fast_path: true,
+                                        role_model: model_name.clone(),
+                                        family: "ollama".into(),
+                                        verifier_type: "none".into(),
+                                        verifier_passed: true,
+                                        escalated: false,
+                                        cost_usd: 0.0,
+                                        elapsed_ms,
+                                        speech: full_reply.clone(),
+                                    };
+                                    if let Err(err) = store.record(&rec) {
+                                        tracing::warn!(%err, "failed to persist streamed turn record");
+                                    }
                                 }
-                            }
-                            let done_payload = json!({
-                                "ok": true,
-                                "done": true,
-                                "streamed_upstream": true,
-                                "turn_id": turn_id,
-                                "model": model_name,
-                                "route": "ollama_stream",
-                                "delta_count": delta_count,
-                                "first_token_ms": first_token_ms,
-                                "elapsed_ms": elapsed_ms,
-                                "reply": full_reply,
-                                "speech": full_reply,
-                                "text": full_reply,
-                            });
-                            if tx
-                                .send(Event::default().event("done").data(done_payload.to_string()))
-                                .await
-                                .is_err()
-                            {
-                                tracing::debug!("ask_stream receiver dropped before done event");
+                                let done_payload = json!({
+                                    "ok": true,
+                                    "done": true,
+                                    "streamed_upstream": true,
+                                    "turn_id": turn_id,
+                                    "model": model_name,
+                                    "route": "ollama_stream",
+                                    "delta_count": delta_count,
+                                    "first_token_ms": first_token_ms,
+                                    "elapsed_ms": elapsed_ms,
+                                    "reply": full_reply,
+                                    "speech": full_reply,
+                                    "text": full_reply,
+                                });
+                                if tx
+                                    .send(
+                                        Event::default()
+                                            .event("done")
+                                            .data(done_payload.to_string()),
+                                    )
+                                    .await
+                                    .is_err()
+                                {
+                                    tracing::debug!(
+                                        "ask_stream receiver dropped before done event"
+                                    );
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         }
 
@@ -1618,7 +1756,8 @@ mod tests {
     fn workspace_root_blocks_traversal_and_reads_real_voiceprints_schema_and_both_wav_folders() {
         assert!(resolve_safe_workspace_root(Some("../../../etc")).is_err());
 
-        let tmp = std::env::temp_dir().join(format!("buttersauce-ide-api-{}", uuid::Uuid::new_v4()));
+        let tmp =
+            std::env::temp_dir().join(format!("buttersauce-ide-api-{}", uuid::Uuid::new_v4()));
         let rec_dir = tmp.join("operator_recordings");
         let cmd_dir = tmp.join("commands");
         std::fs::create_dir_all(&rec_dir).expect("mkdir rec");
@@ -1628,9 +1767,19 @@ mod tests {
             r#"{"dim":192,"model":"speechbrain/spkrec-ecapa-voxceleb","version":1,"speakers":{"Frederico":{"samples":[[0.1,0.2],[0.3,0.4]]},"Julia":{"samples":[[0.5,0.6]]}}}"#,
         )
         .expect("write vp");
-        let good_samples: Vec<i16> = (0..16000).map(|i| if i % 40 < 20 { 6000 } else { -6000 }).collect();
-        std::fs::write(rec_dir.join("cmd_001.wav"), make_pcm_wav(16000, &good_samples)).expect("write wav");
-        std::fs::write(cmd_dir.join("cmd_002.wav"), make_pcm_wav(16000, &good_samples)).expect("write wav2");
+        let good_samples: Vec<i16> = (0..16000)
+            .map(|i| if i % 40 < 20 { 6000 } else { -6000 })
+            .collect();
+        std::fs::write(
+            rec_dir.join("cmd_001.wav"),
+            make_pcm_wav(16000, &good_samples),
+        )
+        .expect("write wav");
+        std::fs::write(
+            cmd_dir.join("cmd_002.wav"),
+            make_pcm_wav(16000, &good_samples),
+        )
+        .expect("write wav2");
 
         let status = collect_voice_status(&tmp, &tmp);
         assert_eq!(status["ok"], true);
@@ -1652,12 +1801,23 @@ mod tests {
 
         assert!(inspect_wav_bytes(b"not-a-wav").is_err());
         let short_wav = make_pcm_wav(16000, &[1000i16; 1000]);
-        assert_eq!(inspect_wav_bytes(&short_wav).unwrap()["quality"], "too_short");
+        assert_eq!(
+            inspect_wav_bytes(&short_wav).unwrap()["quality"],
+            "too_short"
+        );
         let clipped_wav = make_pcm_wav(16000, &[i16::MAX; 16000]);
-        assert_eq!(inspect_wav_bytes(&clipped_wav).unwrap()["quality"], "clipped");
+        assert_eq!(
+            inspect_wav_bytes(&clipped_wav).unwrap()["quality"],
+            "clipped"
+        );
         let silent_wav = make_pcm_wav(16000, &[0i16; 16000]);
-        assert_eq!(inspect_wav_bytes(&silent_wav).unwrap()["quality"], "low_energy");
-        let good_samples: Vec<i16> = (0..16000).map(|i| if i % 40 < 20 { 6000 } else { -6000 }).collect();
+        assert_eq!(
+            inspect_wav_bytes(&silent_wav).unwrap()["quality"],
+            "low_energy"
+        );
+        let good_samples: Vec<i16> = (0..16000)
+            .map(|i| if i % 40 < 20 { 6000 } else { -6000 })
+            .collect();
         let good_wav = make_pcm_wav(16000, &good_samples);
         let good_res = inspect_wav_bytes(&good_wav).unwrap();
         assert_eq!(good_res["quality"], "good");

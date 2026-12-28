@@ -198,7 +198,12 @@ pub async fn ha_states_impl(
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
         .build()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("http client: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("http client: {e}"),
+            )
+        })?;
 
     let t0 = Instant::now();
     let mut req = client.get(format!("{base}/api/states"));
@@ -316,7 +321,9 @@ pub async fn ha_service_impl(call: HaServiceCall<'_>) -> Result<Value, (StatusCo
     } = call;
     let dom = domain.trim().to_ascii_lowercase();
     let svc = service.trim().to_ascii_lowercase();
-    if dom.is_empty() || svc.is_empty() || !dom.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    if dom.is_empty()
+        || svc.is_empty()
+        || !dom.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         || !svc.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
         return Err((
@@ -349,7 +356,12 @@ pub async fn ha_service_impl(call: HaServiceCall<'_>) -> Result<Value, (StatusCo
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
         .build()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, json!({"ok": false, "error": e.to_string()})))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok": false, "error": e.to_string()}),
+            )
+        })?;
 
     let mut req = client
         .post(format!("{base}/api/services/{dom}/{svc}"))
@@ -421,10 +433,16 @@ pub async fn mqtt_probe_impl(
 ) -> Result<Value, (StatusCode, String)> {
     let h = host.trim();
     if h.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "MQTT broker host is required".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "MQTT broker host is required".into(),
+        ));
     }
     let t0 = Instant::now();
-    let client_id = format!("buttersauce-probe-{}", &uuid::Uuid::new_v4().to_string()[..8]);
+    let client_id = format!(
+        "buttersauce-probe-{}",
+        &uuid::Uuid::new_v4().to_string()[..8]
+    );
     let mut opts = MqttOptions::new(client_id, h, port);
     opts.set_keep_alive(Duration::from_secs(5));
     if !username.trim().is_empty() {
@@ -455,7 +473,10 @@ pub async fn mqtt_probe_impl(
                 }
             }
             Ok(Ok(Event::Incoming(Incoming::Publish(p)))) => {
-                let payload_str = String::from_utf8_lossy(&p.payload).chars().take(240).collect::<String>();
+                let payload_str = String::from_utf8_lossy(&p.payload)
+                    .chars()
+                    .take(240)
+                    .collect::<String>();
                 messages.push(json!({
                     "topic": p.topic,
                     "payload": payload_str,
@@ -520,7 +541,12 @@ pub async fn mqtt_probe_post(Json(body): Json<Value>) -> impl IntoResponse {
     let topic = body
         .get("topic")
         .and_then(Value::as_str)
-        .unwrap_or_else(|| cfg.mqtt_topics.first().map(String::as_str).unwrap_or("zigbee2mqtt/#"));
+        .unwrap_or_else(|| {
+            cfg.mqtt_topics
+                .first()
+                .map(String::as_str)
+                .unwrap_or("zigbee2mqtt/#")
+        });
     let pw = crate::vault::get_secret("mqtt_broker").await;
 
     match mqtt_probe_impl(host, port, user, pw.as_deref(), topic).await {
@@ -627,4 +653,3 @@ mod tests {
         mqtt_srv.abort();
     }
 }
-

@@ -109,7 +109,8 @@ pub async fn run_lab_bench(bb: Arc<Blackboard>, ledger: Arc<parking_lot::Mutex<L
             return;
         }
     };
-    bb.emit(ButtersauceEvent::heartbeat("lab_bench", true)).await;
+    bb.emit(ButtersauceEvent::heartbeat("lab_bench", true))
+        .await;
     info!("lab_bench online");
 
     let mut last_ports = list_ttys();
@@ -334,10 +335,7 @@ pub async fn run_lab_bench(bb: Arc<Blackboard>, ledger: Arc<parking_lot::Mutex<L
 /// Deterministic hex/CAN frame decoder (`LAB-06`) so serial/OBD hex payloads are decoded
 /// without relying on LLM mental arithmetic.
 pub fn decode_hex_frame(raw: &str) -> Result<serde_json::Value, String> {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_hexdigit())
-        .collect();
+    let cleaned: String = raw.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if cleaned.is_empty() || !cleaned.len().is_multiple_of(2) {
         return Err("hex frame must contain a non-empty even number of hex digits".into());
     }
@@ -349,7 +347,13 @@ pub fn decode_hex_frame(raw: &str) -> Result<serde_json::Value, String> {
     }
     let ascii: String = bytes
         .iter()
-        .map(|&b| if (0x20..=0x7e).contains(&b) { b as char } else { '.' })
+        .map(|&b| {
+            if (0x20..=0x7e).contains(&b) {
+                b as char
+            } else {
+                '.'
+            }
+        })
         .collect();
     let u16_be = if bytes.len() >= 2 {
         Some(u16::from_be_bytes([bytes[0], bytes[1]]))

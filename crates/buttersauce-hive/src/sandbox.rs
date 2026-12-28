@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::{info, warn};
 
 /// Run typed argv inside bwrap (no shell).

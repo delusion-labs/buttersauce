@@ -16,11 +16,11 @@ mod worktree_ops;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use agent_guard::{issue_destructive_challenge, verify_destructive_challenge};
+pub(crate) use coder_tools::{confirm_gui_launch, gui_launch_status, kill_active_command};
 pub use research::direct_research;
 pub(crate) use research::quarantine_untrusted_research_text;
 pub use turn::{run_cognitive_turn, TurnContext, CRITIC_OVERRIDE};
-pub(crate) use agent_guard::{issue_destructive_challenge, verify_destructive_challenge};
-pub(crate) use coder_tools::{confirm_gui_launch, gui_launch_status, kill_active_command};
 
 pub(crate) fn agent_guard_self_window(title: &str, class: &str) -> bool {
     agent_guard::is_buttersauce_window(title, class)

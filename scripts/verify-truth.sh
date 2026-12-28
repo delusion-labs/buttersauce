@@ -124,6 +124,7 @@ else
 fi
 
 if [[ "${BUTTERSAUCE_VERIFY_OFFLINE:-0}" != "1" ]]; then
+  export BUTTERSAUCE_SOCK="$ROOT/run/buttersauce.sock"
   if ss -ltn 2>/dev/null | rg -q '127\.0\.0\.1:7855'; then
     if curl -fsS -m 2 http://127.0.0.1:7855/health >/dev/null; then
       ok "hive health 127.0.0.1:7855"

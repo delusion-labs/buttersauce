@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::info;
 
 use crate::context::SharedSnapshot;

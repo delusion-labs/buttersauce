@@ -114,7 +114,14 @@ pub(super) fn glob_files_op(root: &str, pattern: &str) -> Value {
     })
 }
 
-fn walk_glob(dir: &Path, pattern: &str, depth: u8, max_depth: u8, cap: usize, out: &mut Vec<Value>) {
+fn walk_glob(
+    dir: &Path,
+    pattern: &str,
+    depth: u8,
+    max_depth: u8,
+    cap: usize,
+    out: &mut Vec<Value>,
+) {
     if depth > max_depth || out.len() >= cap {
         return;
     }
@@ -148,7 +155,12 @@ fn walk_glob(dir: &Path, pattern: &str, depth: u8, max_depth: u8, cap: usize, ou
     }
 }
 
-pub(super) fn grep_content_op(root: &str, query: &str, glob: Option<&str>, max_hits: usize) -> Value {
+pub(super) fn grep_content_op(
+    root: &str,
+    query: &str,
+    glob: Option<&str>,
+    max_hits: usize,
+) -> Value {
     if query.trim().is_empty() {
         return json!({ "ok": false, "error": "query must not be empty" });
     }
@@ -631,7 +643,9 @@ pub(crate) fn gui_launch_status(path: &str) -> Value {
             Err(e) => return json!({ "ok": false, "error": e.to_string() }),
         }
     }
-    last_dead.unwrap_or_else(|| json!({ "ok": false, "alive": false, "error": "no tracked GUI process for path" }))
+    last_dead.unwrap_or_else(
+        || json!({ "ok": false, "alive": false, "error": "no tracked GUI process for path" }),
+    )
 }
 
 pub(super) fn symbols_outline_op(path: &str) -> Value {
@@ -739,7 +753,6 @@ pub(super) async fn verify_edited_path(path: &str) -> Value {
     result
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,13 +785,20 @@ mod tests {
     fn list_read_grep_outline_and_edit_roundtrip() {
         let dir = scratch();
         let path = dir.join("outline_probe.py");
-        fs::write(&path, "def alpha():\n    return 1\n\ndef beta():\n    return 2\n").unwrap();
+        fs::write(
+            &path,
+            "def alpha():\n    return 1\n\ndef beta():\n    return 2\n",
+        )
+        .unwrap();
         let listed = list_dir_op(dir.to_str().unwrap(), 40);
         assert_eq!(listed["ok"], true, "{listed}");
         assert!(listed["count"].as_u64().unwrap_or(0) >= 1);
         let read = read_file_range_op(path.to_str().unwrap(), 1, 3);
         assert_eq!(read["ok"], true, "{read}");
-        assert!(read["numbered"].as_str().unwrap_or("").contains("def alpha"));
+        assert!(read["numbered"]
+            .as_str()
+            .unwrap_or("")
+            .contains("def alpha"));
         let grep = grep_content_op(dir.to_str().unwrap(), "def beta", Some("*.py"), 10);
         assert_eq!(grep["ok"], true, "{grep}");
         assert!(!grep["hits"].as_array().unwrap().is_empty());
@@ -854,7 +874,10 @@ mod tests {
     fn gui_launch_status_reports_missing_until_tracked() {
         let status = gui_launch_status("/tmp/buttersauce-coder-test/missing-gui.py");
         assert_eq!(status["alive"], false);
-        assert!(status["error"].as_str().unwrap_or("").contains("no tracked"));
+        assert!(status["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("no tracked"));
     }
 
     #[tokio::test]
@@ -862,11 +885,7 @@ mod tests {
         let dir = PathBuf::from("/tmp/buttersauce-coder-test");
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("sum_squares_probe.py");
-        fs::write(
-            &script,
-            "print(sum(i * i for i in range(1, 11)))\n",
-        )
-        .unwrap();
+        fs::write(&script, "print(sum(i * i for i in range(1, 11)))\n").unwrap();
         let out = run_command_op(
             &format!("python3 {}", script.display()),
             dir.to_str().unwrap(),

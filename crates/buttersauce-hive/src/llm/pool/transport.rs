@@ -260,10 +260,7 @@ fn qwen14_fits_gpu() -> bool {
     qwen14_fits_sample(gpu.mem_free_mb, gpu.mem_used_mb, gpu.mem_total_mb)
 }
 
-fn prioritize_tool_candidates(
-    needs_tools: bool,
-    list: &mut Vec<std::sync::Arc<ProviderEndpoint>>,
-) {
+fn prioritize_tool_candidates(needs_tools: bool, list: &mut Vec<std::sync::Arc<ProviderEndpoint>>) {
     if !needs_tools {
         return;
     }
@@ -1215,7 +1212,12 @@ impl ProviderPool {
             .iter()
             .find(|e| e.tier == tier && e.is_available(throttled) && e.openai_compat)
             .cloned();
-        if ep.is_none() && throttled && self.endpoints.iter().any(|e| e.is_local_gpu && e.tier == tier)
+        if ep.is_none()
+            && throttled
+            && self
+                .endpoints
+                .iter()
+                .any(|e| e.is_local_gpu && e.tier == tier)
         {
             self.wait_for_gpu_throttle_clear().await;
             throttled = self.gpu_throttled();
@@ -1420,7 +1422,10 @@ impl ProviderPool {
         let mut candidates = collect_tools(throttled);
         if candidates.is_empty()
             && throttled
-            && self.endpoints.iter().any(|e| e.is_local_gpu && e.openai_compat)
+            && self
+                .endpoints
+                .iter()
+                .any(|e| e.is_local_gpu && e.openai_compat)
         {
             self.wait_for_gpu_throttle_clear().await;
             throttled = self.gpu_throttled();

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, AudioCommand, TraceEvent};
+use buttersauce_events::{AudioCommand, ButtersauceEvent, TraceEvent};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -465,7 +465,8 @@ mod tests {
 
     #[test]
     fn agenda_crud_and_snooze_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("buttersauce_agenda_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce_agenda_test_{}", std::process::id()));
         let path = dir.join("agenda.json");
         let now: Timestamp = "2026-12-02T11:00:00Z".parse().expect("valid ts");
 

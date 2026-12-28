@@ -577,7 +577,8 @@ mod tests {
             std::env::temp_dir().join(format!("buttersauce-location-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let workspace =
-            buttersauce_omniscience::SemanticWorkspace::open(directory.join("semantic.sqlite")).unwrap();
+            buttersauce_omniscience::SemanticWorkspace::open(directory.join("semantic.sqlite"))
+                .unwrap();
         let bb = Blackboard::new(directory.join("buttersauce.sock"));
         let payload = serde_json::json!({
             "lat": 10.0,

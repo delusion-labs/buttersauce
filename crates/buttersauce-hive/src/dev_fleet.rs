@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic, HudSlot, UiDirective};
+use buttersauce_events::{BusTopic, ButtersauceEvent, HudSlot, UiDirective};
 use tracing::{info, warn};
 
 fn watched_repos() -> Vec<PathBuf> {
@@ -137,7 +137,8 @@ pub fn git_dirty_summary(repo: &Path) -> serde_json::Value {
     {
         return serde_json::json!({"ok": false, "repo": repo.display().to_string(), "error": "not a git repo"});
     }
-    let status = buttersauce_sandbox::run("git", &["-C", &repo.display().to_string(), "status", "-sb"]);
+    let status =
+        buttersauce_sandbox::run("git", &["-C", &repo.display().to_string(), "status", "-sb"]);
     let branch = buttersauce_sandbox::run(
         "git",
         &[
@@ -162,7 +163,8 @@ pub fn git_dirty_summary(repo: &Path) -> serde_json::Value {
 }
 
 pub async fn run_dev_fleet(bb: Arc<Blackboard>) {
-    bb.emit(ButtersauceEvent::heartbeat("dev_fleet", true)).await;
+    bb.emit(ButtersauceEvent::heartbeat("dev_fleet", true))
+        .await;
     info!("dev_fleet online");
 
     // Immediate morning-style snapshot (life proof)

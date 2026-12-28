@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic, ProcessCommand};
+use buttersauce_events::{BusTopic, ButtersauceEvent, ProcessCommand};
 use buttersauce_omniscience::SemanticWorkspace;
 use tracing::{info, warn};
 
@@ -118,9 +118,9 @@ impl Supervisor {
         let session_on = crate::screen_session::load();
         crate::screen_session::ensure_pump();
         self.bb
-            .emit(ButtersauceEvent::audio(buttersauce_events::AudioCommand::SetSession {
-                on: session_on,
-            }))
+            .emit(ButtersauceEvent::audio(
+                buttersauce_events::AudioCommand::SetSession { on: session_on },
+            ))
             .await;
         crate::screen_session::sync_camera().await;
         info!(session_on, "supervisor boot events emitted (Phase B)");
@@ -153,7 +153,8 @@ impl Supervisor {
                 };
                 bb_h.emit(ButtersauceEvent::health("supervisor", true, detail))
                     .await;
-                bb_h.emit(ButtersauceEvent::heartbeat("supervisor", true)).await;
+                bb_h.emit(ButtersauceEvent::heartbeat("supervisor", true))
+                    .await;
             }
         });
 

@@ -36,12 +36,12 @@ buttersauce_wiring_proof() {
     bad "wiring: hive health=$hive_health"
   fi
 
-  if [[ -S "$sock" ]]; then
+  if [[ -S "$sock" ]] && ss -lx 2>/dev/null | rg -q "$sock"; then
     echo "2. sock: $sock exists=yes"
     ok "wiring sock present"
   else
     echo "2. sock: $sock exists=NO"
-    bad "wiring: sock missing at $sock"
+    bad "wiring: sock missing or not listening at $sock"
   fi
 
   local unit_line="3. units:" st

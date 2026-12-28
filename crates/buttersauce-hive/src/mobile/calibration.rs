@@ -18,7 +18,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use buttersauce_events::{ButtersauceEvent, AudioCommand};
+use buttersauce_events::{AudioCommand, ButtersauceEvent};
 
 use super::MobileState;
 
@@ -737,7 +737,8 @@ mod tests {
 
     #[test]
     fn save_clip_persists_conditions_device_and_constraints() {
-        let dir = std::env::temp_dir().join(format!("buttersauce-cal-test-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-cal-test-{}", uuid::Uuid::new_v4()));
         let mut wav = vec![0u8; 64];
         wav[0..4].copy_from_slice(b"RIFF");
         wav[8..12].copy_from_slice(b"WAVE");

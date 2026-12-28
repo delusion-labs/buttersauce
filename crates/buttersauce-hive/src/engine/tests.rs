@@ -28,10 +28,16 @@ fn needs_live_screen_context_skips_pure_qa_and_matches_desktop_cues() {
     assert!(!needs_live_screen_context(
         "Write ONLY a Python function inside a ```python``` block to sort a list."
     ));
-    assert!(!needs_live_screen_context("Solve 2x + 3 = 11 step by step."));
-    assert!(!needs_live_screen_context("Explain TCP congestion control."));
+    assert!(!needs_live_screen_context(
+        "Solve 2x + 3 = 11 step by step."
+    ));
+    assert!(!needs_live_screen_context(
+        "Explain TCP congestion control."
+    ));
     assert!(needs_live_screen_context("What's on my screen right now?"));
-    assert!(needs_live_screen_context("Click the submit button on this window."));
+    assert!(needs_live_screen_context(
+        "Click the submit button on this window."
+    ));
     assert!(needs_live_screen_context("O que está na tela?"));
     assert!(needs_live_screen_context("Cosa c'è sullo schermo?"));
 }
@@ -102,7 +108,10 @@ fn policy_gate_enforces_vram_thermal_and_dirty_tree() {
 
 #[test]
 fn failure_memory_persists_and_recalls() {
-    let tmp = std::env::temp_dir().join(format!("buttersauce_mem_test_{}.sqlite", uuid::Uuid::new_v4()));
+    let tmp = std::env::temp_dir().join(format!(
+        "buttersauce_mem_test_{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
     let store = MemoryStore::open(tmp.clone(), "").expect("open temp MemoryStore");
     let id = store
         .remember(
@@ -335,7 +344,10 @@ fn hive_capabilities_and_active_skills_inject_cleanly() {
     assert!(desk_tools.iter().any(|t| t == "hive_delegate"));
     assert!(desk_tools.iter().any(|t| t == "skill_manage"));
 
-    let tmp = std::env::temp_dir().join(format!("buttersauce_eng_skill_{}.sqlite", uuid::Uuid::new_v4()));
+    let tmp = std::env::temp_dir().join(format!(
+        "buttersauce_eng_skill_{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
     let Ok(store) = MemoryStore::open(tmp.clone(), "") else {
         panic!("failed to open temp MemoryStore for engine skill test");
     };
@@ -351,7 +363,10 @@ fn hive_capabilities_and_active_skills_inject_cleanly() {
 
 #[test]
 fn known_people_and_fts_or_recall_work_across_languages() {
-    let tmp = std::env::temp_dir().join(format!("buttersauce_ppl_test_{}.sqlite", uuid::Uuid::new_v4()));
+    let tmp = std::env::temp_dir().join(format!(
+        "buttersauce_ppl_test_{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
     let Ok(store) = MemoryStore::open(tmp.clone(), "") else {
         panic!("failed to open temp MemoryStore for people test");
     };
@@ -535,7 +550,10 @@ fn select_tools_prunes_conversational_fast_voice_and_retains_domain_packs() {
         "a reading question must not require a tool-calling endpoint, got {reading:?}"
     );
 
-    let greeting = tool_names("Hey Buttersauce, how are you doing?", crate::llm::Tier::FastVoice);
+    let greeting = tool_names(
+        "Hey Buttersauce, how are you doing?",
+        crate::llm::Tier::FastVoice,
+    );
     assert!(
         greeting.is_empty(),
         "pure greeting must pass 0 tool schemas, got {greeting:?}"
@@ -649,7 +667,9 @@ fn pure_greeting_and_snippet_retrieval_minimize_prompt_overhead() {
         "  HEY BUTTERSAUCE, : how are you  "
     ));
     assert!(super::router::is_pure_greeting("BUTTERSAUCE, thanks!"));
-    assert!(super::router::is_pure_greeting("HEY BUTTERSAUCE,, , thanks"));
+    assert!(super::router::is_pure_greeting(
+        "HEY BUTTERSAUCE,, , thanks"
+    ));
     assert!(!super::router::is_pure_greeting(
         "How does the seqlock snapshot work?"
     ));
@@ -682,10 +702,11 @@ fn pure_greeting_and_snippet_retrieval_minimize_prompt_overhead() {
         crate::llm::Tier::DeepReasoning
     );
 
-    assert!(
-        super::prompt::retrieve_capability_snippets("Hey Buttersauce, how are you doing?", &[])
-            .is_empty()
-    );
+    assert!(super::prompt::retrieve_capability_snippets(
+        "Hey Buttersauce, how are you doing?",
+        &[]
+    )
+    .is_empty());
     let gpu_snips = super::prompt::retrieve_capability_snippets(
         "Check my current GPU load and git branch.",
         &["sys_inspect"],
@@ -733,12 +754,24 @@ fn explicit_live_geo_query_catches_real_place_requests_and_skips_code_chat() {
     assert!(
         super::router::explicit_live_geo_query("Open your GPS and find nearby place").is_some()
     );
+    assert!(super::router::explicit_live_geo_query("Find the nearest bakery").is_some());
+    assert!(
+        super::router::explicit_live_geo_query("Where is the closest dentist near me").is_some()
+    );
     assert_eq!(
         super::router::explicit_live_geo_query("Audit geo.rs and fix GeoMapPane bugs"),
         None
     );
     assert_eq!(
         super::router::explicit_live_geo_query("Hey Buttersauce, how are you doing?"),
+        None
+    );
+    assert_eq!(
+        super::router::explicit_live_research_query("look up the half-life of carbon-14"),
+        Some("look up the half-life of carbon-14".into())
+    );
+    assert_eq!(
+        super::router::explicit_live_research_query("open research pane"),
         None
     );
     assert!(!super::router::looks_weak_response(
@@ -937,8 +970,10 @@ async fn sandbox_exec_replay_of_historical_failures_and_tool_call_logging() {
     );
 
     // Verify TurnLogStore::record_tool_call & per-tool success rate SQL query:
-    let tmp_db =
-        std::env::temp_dir().join(format!("buttersauce_tool_calls_{}.sqlite", std::process::id()));
+    let tmp_db = std::env::temp_dir().join(format!(
+        "buttersauce_tool_calls_{}.sqlite",
+        std::process::id()
+    ));
     if let Err(err) = std::fs::remove_file(&tmp_db) {
         if err.kind() != std::io::ErrorKind::NotFound {
             eprintln!("pre-clean tmp_db failed: {err}");

@@ -213,7 +213,8 @@ mod tests {
 
     #[test]
     fn git_change_to_snapshot_latency_via_inotify() {
-        let dir = std::env::temp_dir().join(format!("buttersauce_git_lat_{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce_git_lat_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let repo = git2::Repository::init(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "v1").unwrap();
@@ -253,7 +254,8 @@ mod tests {
 
     #[test]
     fn fault_test_git_delete_and_recover() {
-        let dir = std::env::temp_dir().join(format!("buttersauce_git_fault_{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce_git_fault_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let repo = git2::Repository::init(&dir).unwrap();
         let mut idx = repo.index().unwrap();

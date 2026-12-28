@@ -185,7 +185,8 @@ pub fn probe_disk_health() -> serde_json::Value {
                         smart = s;
                     }
                 }
-            } else if which::which("smartctl").is_ok() || repo_bin("buttersauce-smartctl").is_file() {
+            } else if which::which("smartctl").is_ok() || repo_bin("buttersauce-smartctl").is_file()
+            {
                 // Controllers are nvme0; namespaces nvme0n1 — smartctl wants the ns blockdev.
                 let ns = format!("/dev/{name}n1");
                 let node = if Path::new(&ns).exists() {
@@ -372,7 +373,8 @@ pub async fn run_home_twin(bb: Arc<Blackboard>, ledger: Arc<parking_lot::Mutex<L
             return;
         }
     };
-    bb.emit(ButtersauceEvent::heartbeat("home_twin", true)).await;
+    bb.emit(ButtersauceEvent::heartbeat("home_twin", true))
+        .await;
     info!("home_twin online");
 
     // Immediate disk probe (life proof)
@@ -677,7 +679,10 @@ mod tests {
     async fn maybe_iphone_push_reports_http_failure_and_success() {
         let app = Router::new()
             .route("/ok", post(|| async { StatusCode::OK }))
-            .route("/fail", post(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+            .route(
+                "/fail",
+                post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            );
         let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
             Ok(l) => l,
             Err(err) => panic!("bind webhook test listener failed: {err}"),
@@ -704,7 +709,10 @@ mod tests {
 
     #[test]
     fn ocr_document_rejects_missing_file() {
-        let missing = std::env::temp_dir().join(format!("buttersauce-ocr-missing-{}.png", uuid::Uuid::new_v4()));
+        let missing = std::env::temp_dir().join(format!(
+            "buttersauce-ocr-missing-{}.png",
+            uuid::Uuid::new_v4()
+        ));
         let err = match ocr_document(&missing) {
             Ok(v) => panic!("expected missing OCR path to fail, got {v}"),
             Err(e) => e,

@@ -27,4 +27,3 @@ fn main() {
     let sha = resolve_git_short_sha();
     println!("cargo:rustc-env=BUTTERSAUCE_BUILD_SHA={sha}");
 }
-

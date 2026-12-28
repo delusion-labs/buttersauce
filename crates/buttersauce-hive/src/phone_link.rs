@@ -8,14 +8,14 @@
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
-use buttersauce_omniscience::MeshRadar;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Html;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use buttersauce_blackboard::Blackboard;
+use buttersauce_events::{BusTopic, ButtersauceEvent};
+use buttersauce_omniscience::MeshRadar;
 use tracing::{info, warn};
 
 use crate::location::{self, SharedLocation};

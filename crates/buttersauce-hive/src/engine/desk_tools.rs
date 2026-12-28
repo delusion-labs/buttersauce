@@ -477,8 +477,7 @@ pub(super) fn write_roots() -> Vec<PathBuf> {
 }
 
 pub(super) fn is_secret_or_skipped(path: &Path, name: &str) -> bool {
-    is_forbidden_secret_path(path)
-        || matches!(name, ".git" | "node_modules" | "target" | ".venv")
+    is_forbidden_secret_path(path) || matches!(name, ".git" | "node_modules" | "target" | ".venv")
 }
 
 pub(super) fn resolve_readable_path(raw: &str) -> Result<PathBuf, String> {
@@ -658,7 +657,14 @@ fn safe_user_desktop_roots() -> Vec<std::path::PathBuf> {
     if let Ok(home) = std::env::var("HOME") {
         let h = std::path::PathBuf::from(home.trim());
         if h.is_dir() {
-            for sub in ["Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos"] {
+            for sub in [
+                "Desktop",
+                "Downloads",
+                "Documents",
+                "Pictures",
+                "Music",
+                "Videos",
+            ] {
                 let p = h.join(sub);
                 if p.exists() {
                     out.push(p);
@@ -708,8 +714,7 @@ pub(super) fn fuzzy_resolve_in_parent(missing: &Path, roots: &[PathBuf]) -> Opti
         return None;
     }
     let canon_parent = std::fs::canonicalize(parent).ok()?;
-    if !roots.iter().any(|r| canon_parent.starts_with(r))
-        || is_forbidden_secret_path(&canon_parent)
+    if !roots.iter().any(|r| canon_parent.starts_with(r)) || is_forbidden_secret_path(&canon_parent)
     {
         return None;
     }
@@ -789,7 +794,13 @@ pub(super) async fn desktop_open_op(target: &str) -> Value {
     } else {
         let expanded = expand_tilde_and_shortcut(trimmed);
         let lower_exp = expanded.to_ascii_lowercase();
-        for forbidden in ["/.ssh", "/.gnupg", "/.aws", "/.config/buttersauce", "/.config/aiden"] {
+        for forbidden in [
+            "/.ssh",
+            "/.gnupg",
+            "/.aws",
+            "/.config/buttersauce",
+            "/.config/aiden",
+        ] {
             if lower_exp.contains(forbidden) {
                 return json!({ "ok": false, "error": format!("refused opening sensitive path: {expanded}") });
             }
@@ -865,20 +876,32 @@ mod tests {
         let canon_file = std::fs::canonicalize(&real_file).expect("canon file");
 
         assert_eq!(
-            fuzzy_resolve_in_parent(&canon_dir.join("minigame.py"), std::slice::from_ref(&canon_dir)),
+            fuzzy_resolve_in_parent(
+                &canon_dir.join("minigame.py"),
+                std::slice::from_ref(&canon_dir)
+            ),
             Some(canon_file.clone())
         );
         assert_eq!(
-            fuzzy_resolve_in_parent(&canon_dir.join("minigame"), std::slice::from_ref(&canon_dir)),
+            fuzzy_resolve_in_parent(
+                &canon_dir.join("minigame"),
+                std::slice::from_ref(&canon_dir)
+            ),
             Some(canon_file.clone())
         );
         assert_eq!(
-            fuzzy_resolve_in_parent(&canon_dir.join("Mini-Game.py"), std::slice::from_ref(&canon_dir)),
+            fuzzy_resolve_in_parent(
+                &canon_dir.join("Mini-Game.py"),
+                std::slice::from_ref(&canon_dir)
+            ),
             Some(canon_file)
         );
         // Outside allowed root -> refused
         assert_eq!(
-            fuzzy_resolve_in_parent(&canon_dir.join("minigame.py"), &[std::path::PathBuf::from("/nonexistent-root")]),
+            fuzzy_resolve_in_parent(
+                &canon_dir.join("minigame.py"),
+                &[std::path::PathBuf::from("/nonexistent-root")]
+            ),
             None
         );
 
@@ -895,7 +918,8 @@ mod tests {
 
     #[test]
     fn notepad_write_saves_utf8_cyrillic_safely() {
-        let dir = std::env::temp_dir().join(format!("buttersauce-notes-test-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-notes-test-{}", uuid::Uuid::new_v4()));
         let p = save_notepad_note_to(
             &dir,
             "Poem for partner!!/..",
@@ -918,7 +942,8 @@ mod tests {
 
     #[test]
     fn workspace_write_enforces_root_and_protects_secrets() {
-        let dir = std::env::temp_dir().join(format!("buttersauce-ws-write-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-ws-write-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let canon = std::fs::canonicalize(&dir).unwrap();
         let ok = workspace_write_in_roots(

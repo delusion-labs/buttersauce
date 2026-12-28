@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::info;
 
 use crate::gpu_guard;
@@ -147,7 +147,8 @@ fn agy_queue() -> serde_json::Value {
 }
 
 fn ollama_loaded() -> serde_json::Value {
-    let out = buttersauce_sandbox::run("curl", &["-sS", "-m", "1", "http://127.0.0.1:11434/api/ps"]);
+    let out =
+        buttersauce_sandbox::run("curl", &["-sS", "-m", "1", "http://127.0.0.1:11434/api/ps"]);
     match out {
         Ok(o) if o.success => {
             serde_json::from_str(&o.stdout).unwrap_or(serde_json::json!({"ok": false}))
@@ -191,13 +192,7 @@ fn worktree_count() -> usize {
     let root_str = root.to_string_lossy();
     let out = buttersauce_sandbox::run(
         "git",
-        &[
-            "-C",
-            root_str.as_ref(),
-            "worktree",
-            "list",
-            "--porcelain",
-        ],
+        &["-C", root_str.as_ref(), "worktree", "list", "--porcelain"],
     );
     match out {
         Ok(o) if o.success => o
@@ -264,7 +259,9 @@ fn sqlite_vec_ok(memory: Option<&Arc<MemoryStore>>) -> serde_json::Value {
 
 /// One-shot live sample for `/api/hive/telemetry` (glass dock bridge).
 pub async fn sample_once(semantic_db: &Path) -> serde_json::Value {
-    let home = crate::config::default_home_dir().to_string_lossy().into_owned();
+    let home = crate::config::default_home_dir()
+        .to_string_lossy()
+        .into_owned();
     let mut cpu_prev = None;
     let gpu = gpu_guard::sample_nvidia().await;
     let voice = read_voice_live(&home);
@@ -338,7 +335,9 @@ pub async fn run_telemetry(
     let mut cached_vec = serde_json::json!({"ok": false, "status": "initializing"});
     loop {
         tick.tick().await;
-        let home = crate::config::default_home_dir().to_string_lossy().into_owned();
+        let home = crate::config::default_home_dir()
+            .to_string_lossy()
+            .into_owned();
         let gpu = gpu_guard::sample_nvidia().await;
         let voice = read_voice_live(&home);
         if tick_idx.is_multiple_of(10) {

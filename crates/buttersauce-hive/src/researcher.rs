@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic};
+use buttersauce_events::{BusTopic, ButtersauceEvent};
 use tracing::{info, warn};
 
 pub async fn run_researcher(bb: Arc<Blackboard>) {
     let mut rx = bb.subscribe();
-    bb.emit(ButtersauceEvent::heartbeat("researcher", true)).await;
+    bb.emit(ButtersauceEvent::heartbeat("researcher", true))
+        .await;
     info!("researcher worker online");
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
@@ -51,10 +52,12 @@ pub async fn run_researcher(bb: Arc<Blackboard>) {
             let bb2 = Arc::clone(&bb);
             let client = client.clone();
             tokio::spawn(async move {
-                let local_only = std::env::var("BUTTERSAUCE_LOCAL_ONLY").ok().is_some_and(|v| {
-                    let t = v.trim();
-                    t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
-                });
+                let local_only = std::env::var("BUTTERSAUCE_LOCAL_ONLY")
+                    .ok()
+                    .is_some_and(|v| {
+                        let t = v.trim();
+                        t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
+                    });
                 let result = if local_only {
                     serde_json::json!({
                         "error": "Outbound research fetch disabled in Local Only mode (BUTTERSAUCE_LOCAL_ONLY=1).",

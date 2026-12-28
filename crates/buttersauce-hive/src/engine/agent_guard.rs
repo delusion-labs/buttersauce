@@ -136,7 +136,12 @@ pub(super) fn classify_turn_status(
     }
 }
 
-pub(super) fn human_tool_summary(tool: &str, args: &Value, result: &Value, duration_ms: u64) -> String {
+pub(super) fn human_tool_summary(
+    tool: &str,
+    args: &Value,
+    result: &Value,
+    duration_ms: u64,
+) -> String {
     let ok = result.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if !ok {
         let err = result
@@ -171,10 +176,7 @@ pub(super) fn human_tool_summary(tool: &str, args: &Value, result: &Value, durat
         }
         "list_dir" | "fs_list" => {
             let n = result.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
-            let path = result
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let path = result.get("path").and_then(|v| v.as_str()).unwrap_or("");
             format!("{tool} · {n} entries · {path}")
         }
         "read_file_range" | "fs_read" => {
@@ -183,10 +185,7 @@ pub(super) fn human_tool_summary(tool: &str, args: &Value, result: &Value, durat
                 .and_then(|v| v.as_str())
                 .map(|s| s.lines().count())
                 .unwrap_or(0);
-            let path = result
-                .get("path")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let path = result.get("path").and_then(|v| v.as_str()).unwrap_or("");
             format!("{tool} · {lines} lines · {path}")
         }
         "edit_file" | "write_file" | "workspace_write" => {
@@ -240,9 +239,9 @@ pub(super) fn human_tool_summary(tool: &str, args: &Value, result: &Value, durat
 }
 
 const CHALLENGE_WORDS: &[&str] = &[
-    "amber", "anvil", "cedar", "cobalt", "copper", "falcon", "granite", "harbor",
-    "indigo", "lantern", "maple", "nickel", "osprey", "quartz", "river", "summit",
-    "timber", "velvet", "walnut", "zenith",
+    "amber", "anvil", "cedar", "cobalt", "copper", "falcon", "granite", "harbor", "indigo",
+    "lantern", "maple", "nickel", "osprey", "quartz", "river", "summit", "timber", "velvet",
+    "walnut", "zenith",
 ];
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -257,7 +256,8 @@ static ACTIVE_CHALLENGES: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, DestructiveChallenge>>,
 > = std::sync::OnceLock::new();
 
-fn challenge_store() -> &'static std::sync::Mutex<std::collections::HashMap<String, DestructiveChallenge>> {
+fn challenge_store(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, DestructiveChallenge>> {
     ACTIVE_CHALLENGES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -406,7 +406,9 @@ mod tests {
         let ch = issue_destructive_challenge("delete workspace branch");
         assert_eq!(ch.phrase.split_whitespace().count(), 2);
         assert!(verify_destructive_challenge(&ch.id, "wrong words").is_err());
-        assert!(verify_destructive_challenge(&ch.id, &format!("confirm {} now", ch.phrase)).is_ok());
+        assert!(
+            verify_destructive_challenge(&ch.id, &format!("confirm {} now", ch.phrase)).is_ok()
+        );
         // Replay of the exact same spoken phrase must fail closed
         assert!(verify_destructive_challenge(&ch.id, &ch.phrase).is_err());
     }

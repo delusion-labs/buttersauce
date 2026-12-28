@@ -359,7 +359,10 @@ impl TurnLogStore {
         Ok(out)
     }
 
-    fn model_calls_for_turn(conn: &Connection, turn_id: &str) -> Result<Vec<ModelCallRecord>, String> {
+    fn model_calls_for_turn(
+        conn: &Connection,
+        turn_id: &str,
+    ) -> Result<Vec<ModelCallRecord>, String> {
         let mut stmt = conn
             .prepare(
                 "SELECT turn_id, ts, role, provider, model, family, purpose, ok, error,
@@ -397,7 +400,10 @@ impl TurnLogStore {
         Ok(out)
     }
 
-    fn tool_calls_for_turn(conn: &Connection, turn_id: &str) -> Result<Vec<ToolCallRecord>, String> {
+    fn tool_calls_for_turn(
+        conn: &Connection,
+        turn_id: &str,
+    ) -> Result<Vec<ToolCallRecord>, String> {
         let mut stmt = conn
             .prepare(
                 "SELECT turn_id, ts, step, attempt, tool_name, args_hash, ok, error, duration_ms
@@ -537,7 +543,8 @@ mod tests {
 
     #[test]
     fn recent_with_traces_and_detail_return_failed_model_and_tool_calls() {
-        let tmp = std::env::temp_dir().join(format!("buttersauce-trace-{}.sqlite", uuid::Uuid::new_v4()));
+        let tmp =
+            std::env::temp_dir().join(format!("buttersauce-trace-{}.sqlite", uuid::Uuid::new_v4()));
         let store = TurnLogStore::open(&tmp).expect("open turn_log");
         store
             .record(&TurnRecord {
@@ -626,7 +633,10 @@ mod tests {
             .expect("turn_detail")
             .expect("some detail");
         assert_eq!(detail.model_calls.len(), 2);
-        assert!(store.turn_detail("nonexistent-turn").expect("missing").is_none());
+        assert!(store
+            .turn_detail("nonexistent-turn")
+            .expect("missing")
+            .is_none());
         let _ = std::fs::remove_file(&tmp);
     }
 
@@ -643,7 +653,8 @@ mod tests {
 
     #[test]
     fn turn_log_roundtrip_and_replay_dataset_valid() {
-        let tmp = std::env::temp_dir().join(format!("buttersauce-tlog-{}.sqlite", uuid::Uuid::new_v4()));
+        let tmp =
+            std::env::temp_dir().join(format!("buttersauce-tlog-{}.sqlite", uuid::Uuid::new_v4()));
         let store = TurnLogStore::open(&tmp).expect("open turn_log");
         let rec = TurnRecord {
             turn_id: "t-1".into(),

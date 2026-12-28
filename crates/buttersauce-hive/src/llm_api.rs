@@ -96,16 +96,16 @@ pub async fn smart_reply(
         Ok(r) => {
             let text = crate::llm_deterministic::finalize_smart_reply(&prepared, &r.text);
             Json(json!({
-            "ok": true,
-            "provider": r.provider,
-            "model": r.model,
-            "ttft_ms": r.ttft_ms,
-            "text": text,
-            "failovers": r.failovers,
-            "spoken": body.spoken,
-            "background": body.background,
-        }))
-        .into_response()
+                "ok": true,
+                "provider": r.provider,
+                "model": r.model,
+                "ttft_ms": r.ttft_ms,
+                "text": text,
+                "failovers": r.failovers,
+                "spoken": body.spoken,
+                "background": body.background,
+            }))
+            .into_response()
         }
         Err(e) => (
             StatusCode::BAD_GATEWAY,

@@ -322,7 +322,54 @@ pub(super) fn explicit_live_geo_query(text: &str) -> Option<String> {
     let explicit_gps_open = lower.contains("open your gps")
         || lower.contains("open gps")
         || lower.contains("find nearby");
-    if (has_geo_cue && has_poi_term) || explicit_gps_open {
+    let has_proximity_cue = [
+        "nearest",
+        "closest",
+        "nearby",
+        "near me",
+        "around here",
+        "closer ",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    if (has_geo_cue && has_poi_term) || explicit_gps_open || has_proximity_cue {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
+pub(super) fn explicit_live_research_query(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let pane_only = [
+        "open research",
+        "show research",
+        "research pane",
+        "research.html",
+        "switch to research",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    if pane_only {
+        return None;
+    }
+    let asks = [
+        "research ",
+        "research:",
+        "look up",
+        "search the web",
+        "search for",
+        "google ",
+        "according to",
+        "latest news",
+    ]
+    .iter()
+    .any(|k| lower.contains(k) || lower.starts_with(k.trim()));
+    if asks {
         Some(trimmed.to_string())
     } else {
         None

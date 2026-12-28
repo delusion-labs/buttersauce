@@ -22,7 +22,7 @@ use axum::{Json, Router};
 use serde_json::json;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, AudioCommand, BusTopic};
+use buttersauce_events::{AudioCommand, BusTopic, ButtersauceEvent};
 use buttersauce_omniscience::SemanticWorkspace;
 use uuid::Uuid;
 
@@ -147,8 +147,7 @@ pub fn router(state: MobileState) -> Router {
         )
         .route(
             "/api/hive/settings/mcp",
-            get(crate::settings_api::mcp_settings_get)
-                .post(crate::settings_api::mcp_settings_post),
+            get(crate::settings_api::mcp_settings_get).post(crate::settings_api::mcp_settings_post),
         )
         .route(
             "/api/hive/settings/mcp/probe",
@@ -156,13 +155,11 @@ pub fn router(state: MobileState) -> Router {
         )
         .route(
             "/api/hive/settings/workstation",
-            get(crate::settings_api::workstation_get)
-                .post(crate::settings_api::workstation_post),
+            get(crate::settings_api::workstation_get).post(crate::settings_api::workstation_post),
         )
         .route(
             "/api/hive/domotics/config",
-            get(crate::domotics::domotics_config_get)
-                .post(crate::domotics::domotics_config_post),
+            get(crate::domotics::domotics_config_get).post(crate::domotics::domotics_config_post),
         )
         .route(
             "/api/hive/domotics/ha/states",
@@ -261,7 +258,10 @@ pub fn router(state: MobileState) -> Router {
             "/api/hive/skills/:name",
             delete(crate::ide_api::skills_delete_handler),
         )
-        .route("/api/hive/voice/status", get(crate::ide_api::voice_status_get))
+        .route(
+            "/api/hive/voice/status",
+            get(crate::ide_api::voice_status_get),
+        )
         .route(
             "/api/hive/voice/settings",
             post(crate::ide_api::voice_settings_post),
@@ -274,7 +274,10 @@ pub fn router(state: MobileState) -> Router {
             "/api/hive/voice/test-verify",
             post(crate::ide_api::voice_test_verify_post),
         )
-        .route("/api/hive/ask/stream", post(crate::ide_api::ask_stream_post))
+        .route(
+            "/api/hive/ask/stream",
+            post(crate::ide_api::ask_stream_post),
+        )
         .route("/api/hive/doctor", get(crate::settings_api::doctor_get))
         .route("/api/llm/pool", get(crate::llm_api::pool_status))
         .route("/api/llm/status", get(crate::llm_api::model_status))
@@ -697,7 +700,9 @@ async fn control_handler(
                 .await;
             state
                 .bb
-                .emit(buttersauce_events::ButtersauceEvent::interrupted(&turn_id, &reason))
+                .emit(buttersauce_events::ButtersauceEvent::interrupted(
+                    &turn_id, &reason,
+                ))
                 .await;
             state
                 .bb
@@ -1073,7 +1078,11 @@ async fn state_handler(State(state): State<MobileState>) -> Json<serde_json::Val
     let world = crate::world::snapshot_json();
     let repo = crate::config::default_repo_dir();
     let (br_out, diff_out) = tokio::join!(
-        buttersauce_sandbox::run_async_in("git", &["rev-parse", "--abbrev-ref", "HEAD"], Some(&repo)),
+        buttersauce_sandbox::run_async_in(
+            "git",
+            &["rev-parse", "--abbrev-ref", "HEAD"],
+            Some(&repo)
+        ),
         buttersauce_sandbox::run_async_in("git", &["diff", "-U3"], Some(&repo)),
     );
     let branch = br_out
@@ -1423,7 +1432,9 @@ async fn loc_post(
     }
 }
 
-async fn recent_handler(State(state): State<MobileState>) -> Json<Vec<buttersauce_events::ButtersauceEvent>> {
+async fn recent_handler(
+    State(state): State<MobileState>,
+) -> Json<Vec<buttersauce_events::ButtersauceEvent>> {
     let evs = state
         .bb
         .recent(50)
@@ -1751,8 +1762,10 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_mobile_state(secret: &str) -> MobileState {
-        let sock = std::env::temp_dir().join(format!("buttersauce-mobile-test-{}.sock", Uuid::new_v4()));
-        let db = std::env::temp_dir().join(format!("buttersauce-mobile-test-{}.db", Uuid::new_v4()));
+        let sock =
+            std::env::temp_dir().join(format!("buttersauce-mobile-test-{}.sock", Uuid::new_v4()));
+        let db =
+            std::env::temp_dir().join(format!("buttersauce-mobile-test-{}.db", Uuid::new_v4()));
         let (sse_tx, _) = tokio::sync::broadcast::channel(16);
         MobileState {
             bb: Arc::new(Blackboard::new(sock)),

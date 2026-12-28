@@ -196,7 +196,12 @@ pub async fn screen_mjpeg_stream(Query(q): Query<ScreenStreamQuery>) -> Response
     let guard = ActiveStreamGuard::acquire();
 
     let stream = futures::stream::unfold(
-        (guard, tokio::time::interval(interval), target_win_id, my_gen),
+        (
+            guard,
+            tokio::time::interval(interval),
+            target_win_id,
+            my_gen,
+        ),
         |(guard, mut ticker, win_id, stream_gen)| async move {
             ticker.tick().await;
 
@@ -214,18 +219,25 @@ pub async fn screen_mjpeg_stream(Query(q): Query<ScreenStreamQuery>) -> Response
                 }
             }
 
-            let captured =
-                tokio::task::spawn_blocking(move || crate::screen_source::capture_window_or_root_jpeg(win_id))
-                    .await;
+            let captured = tokio::task::spawn_blocking(move || {
+                crate::screen_source::capture_window_or_root_jpeg(win_id)
+            })
+            .await;
             match captured {
                 Ok(Ok((win, jpeg))) => {
                     if crate::screen_session::window_is_sensitive(&win.title, &win.class) {
-                        return Some((Ok::<_, Infallible>(Bytes::new()), (guard, ticker, win_id, stream_gen)));
+                        return Some((
+                            Ok::<_, Infallible>(Bytes::new()),
+                            (guard, ticker, win_id, stream_gen),
+                        ));
                     }
                     if crate::screen_session::allowlist_enforced()
                         && !crate::screen_session::window_is_allowed(&win.id.to_string())
                     {
-                        return Some((Ok::<_, Infallible>(Bytes::new()), (guard, ticker, win_id, stream_gen)));
+                        return Some((
+                            Ok::<_, Infallible>(Bytes::new()),
+                            (guard, ticker, win_id, stream_gen),
+                        ));
                     }
                     SCREEN_STREAM_SEQ.fetch_add(1, Ordering::Relaxed);
                     SCREEN_STREAM_BYTES.fetch_add(jpeg.len() as u64, Ordering::Relaxed);
@@ -233,11 +245,17 @@ pub async fn screen_mjpeg_stream(Query(q): Query<ScreenStreamQuery>) -> Response
                         *title = win.title;
                     }
                     let part = encode_mjpeg_part(&jpeg);
-                    Some((Ok::<_, Infallible>(part), (guard, ticker, win_id, stream_gen)))
+                    Some((
+                        Ok::<_, Infallible>(part),
+                        (guard, ticker, win_id, stream_gen),
+                    ))
                 }
                 Ok(Err(err)) => {
                     tracing::debug!(%err, "screen stream frame capture skipped");
-                    Some((Ok::<_, Infallible>(Bytes::new()), (guard, ticker, win_id, stream_gen)))
+                    Some((
+                        Ok::<_, Infallible>(Bytes::new()),
+                        (guard, ticker, win_id, stream_gen),
+                    ))
                 }
                 Err(_) => None,
             }
@@ -254,7 +272,11 @@ pub async fn screen_mjpeg_stream(Query(q): Query<ScreenStreamQuery>) -> Response
         .header(header::PRAGMA, "no-cache")
         .body(Body::from_stream(stream))
         .unwrap_or_else(|_| {
-            (StatusCode::INTERNAL_SERVER_ERROR, "screen stream build failed").into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "screen stream build failed",
+            )
+                .into_response()
         })
 }
 
@@ -414,7 +436,10 @@ pub async fn vision_timeline_get() -> impl IntoResponse {
 }
 
 pub async fn vision_watch_post(Json(body): Json<Value>) -> impl IntoResponse {
-    let enabled = body.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+    let enabled = body
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     crate::vision::set_watch_enabled(enabled);
     let mode = crate::autonomy::current_mode();
     let paused_by_standby = matches!(mode, crate::autonomy::AutonomyMode::Standby);
@@ -482,16 +507,16 @@ pub async fn presence_respond_post(Json(body): Json<Value>) -> impl IntoResponse
     let x = pending["x"].as_i64().map(|v| v as i32);
     let y = pending["y"].as_i64().map(|v| v as i32);
 
-    let token = match crate::screen_session::mint_dock_presence("confirm", &action, &window_id, &text)
-    {
-        Ok(t) => t,
-        Err(err) => {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "ok": false, "error": err })),
-            );
-        }
-    };
+    let token =
+        match crate::screen_session::mint_dock_presence("confirm", &action, &window_id, &text) {
+            Ok(t) => t,
+            Err(err) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "ok": false, "error": err })),
+                );
+            }
+        };
     crate::screen_session::clear_pending_act();
     let t0 = Instant::now();
     match crate::screen_session::desktop_act_confirmed(
@@ -542,7 +567,9 @@ mod tests {
         let jpeg = [0xFFu8, 0xD8, 0x01, 0x02, 0xFF, 0xD9];
         let part = encode_mjpeg_part(&jpeg);
         let head = String::from_utf8_lossy(&part);
-        assert!(head.starts_with("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 6\r\n\r\n"));
+        assert!(
+            head.starts_with("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 6\r\n\r\n")
+        );
 
         let before = active_screen_streams();
         {
@@ -579,7 +606,14 @@ mod tests {
     #[tokio::test]
     async fn presence_respond_rejects_expired_and_allows_explicit_deny() {
         // Expired pending action -> 409 Conflict
-        crate::screen_session::set_pending_act_for_approval("click", Some(10), Some(20), "", "42", 0);
+        crate::screen_session::set_pending_act_for_approval(
+            "click",
+            Some(10),
+            Some(20),
+            "",
+            "42",
+            0,
+        );
         std::thread::sleep(Duration::from_millis(5));
         let exp_resp = presence_respond_post(Json(json!({ "decision": "approve" })))
             .await
@@ -587,7 +621,14 @@ mod tests {
         assert_eq!(exp_resp.status(), StatusCode::CONFLICT);
 
         // Fresh pending action -> explicit deny clears cleanly
-        crate::screen_session::set_pending_act_for_approval("click", Some(10), Some(20), "", "42", 10_000);
+        crate::screen_session::set_pending_act_for_approval(
+            "click",
+            Some(10),
+            Some(20),
+            "",
+            "42",
+            10_000,
+        );
         let deny_resp = presence_respond_post(Json(json!({ "decision": "deny" })))
             .await
             .into_response();

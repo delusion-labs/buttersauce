@@ -1221,7 +1221,10 @@ async fn startup_sweep_worktrees(repo_path: &Path) {
     let mut swept = 0usize;
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with("buttersauce-wt-mission-") {
+        if name
+            .to_string_lossy()
+            .starts_with("buttersauce-wt-mission-")
+        {
             cleanup_mission_worktree(repo_path, &entry.path()).await;
             swept += 1;
         }
@@ -1772,15 +1775,21 @@ async fn run_one_mission(
                                                         edit = jit_edit;
                                                         match serde_json::to_value(&edit) {
                                                             Ok(v) => current_spec = v,
-                                                            Err(err) => warn!(%mission_id, step_seq = step.seq, %err, "failed serializing JIT edit spec"),
+                                                            Err(err) => {
+                                                                warn!(%mission_id, step_seq = step.seq, %err, "failed serializing JIT edit spec")
+                                                            }
                                                         }
                                                     }
-                                                    Err(err) => warn!(%mission_id, step_seq = step.seq, %err, "JIT edit generation failed; proceeding with original edit"),
+                                                    Err(err) => {
+                                                        warn!(%mission_id, step_seq = step.seq, %err, "JIT edit generation failed; proceeding with original edit")
+                                                    }
                                                 }
                                             }
                                         }
                                         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                                        Err(err) => warn!(%mission_id, step_seq = step.seq, path = %edit.path, %err, "failed reading target file before edit"),
+                                        Err(err) => {
+                                            warn!(%mission_id, step_seq = step.seq, path = %edit.path, %err, "failed reading target file before edit")
+                                        }
                                     }
                                 }
                                 match apply_edit_in_worktree(&wt_path, &edit) {
@@ -2041,7 +2050,8 @@ async fn run_one_mission(
             }
         }
         let pkg_refs: Vec<&str> = pkg_args.iter().map(String::as_str).collect();
-        match buttersauce_sandbox::run_async_in_env("cargo", &pkg_refs, Some(&wt_path), &cargo_envs).await
+        match buttersauce_sandbox::run_async_in_env("cargo", &pkg_refs, Some(&wt_path), &cargo_envs)
+            .await
         {
             Ok(out) if out.success => {}
             Ok(out) => {
@@ -2238,8 +2248,13 @@ async fn run_one_mission(
         cleanup_mission_worktree(&repo_path, &wt_path).await;
         return;
     }
-    bb.emit(ButtersauceEvent::ready_to_merge(&mission_id, wt_s, branch, true))
-        .await;
+    bb.emit(ButtersauceEvent::ready_to_merge(
+        &mission_id,
+        wt_s,
+        branch,
+        true,
+    ))
+    .await;
     info!(%mission_id, "mission ready_to_merge");
     let repo_c = repo_path.clone();
     let wt_c = wt_path.clone();
@@ -2420,7 +2435,10 @@ mod tests {
                     &rec.id,
                     MissionStatus::Running,
                     Some(2),
-                    Some(("/tmp/buttersauce-wt-mission-test", "buttersauce/mission-test")),
+                    Some((
+                        "/tmp/buttersauce-wt-mission-test",
+                        "buttersauce/mission-test",
+                    )),
                     Some("Resuming step 2"),
                     None,
                 )
@@ -2608,7 +2626,8 @@ mod tests {
             "unexpected git error format: {err}"
         );
 
-        let init = match buttersauce_sandbox::run_async_in("git", &["init", "-q"], Some(&non_repo)).await
+        let init = match buttersauce_sandbox::run_async_in("git", &["init", "-q"], Some(&non_repo))
+            .await
         {
             Ok(o) => o,
             Err(e) => panic!("git init failed: {e}"),
@@ -2701,7 +2720,10 @@ mod tests {
         let span = find_unique_normalized_line_span(content, drifted)
             .expect("unique normalized span")
             .expect("should match");
-        assert_eq!(&content[span.0..span.1], "    let x = 1;\n    println!(\"{x}\");\n");
+        assert_eq!(
+            &content[span.0..span.1],
+            "    let x = 1;\n    println!(\"{x}\");\n"
+        );
 
         let dup = "let a = 1;\nlet a = 1;\n";
         assert_eq!(find_unique_normalized_line_span(dup, "let a = 1;"), Err(2));

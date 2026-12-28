@@ -49,10 +49,7 @@ pub async fn telemetry_now(State(state): State<MobileState>) -> impl IntoRespons
             "local_model_status".to_string(),
             crate::llm::pool::local_warmup_status(),
         );
-        obj.insert(
-            "autonomy".to_string(),
-            crate::autonomy::snapshot_json(),
-        );
+        obj.insert("autonomy".to_string(), crate::autonomy::snapshot_json());
         let local_only = matches!(
             std::env::var("BUTTERSAUCE_LOCAL_ONLY").ok().as_deref(),
             Some("1") | Some("true") | Some("yes")
@@ -97,7 +94,9 @@ pub async fn autonomy_post(
             let Some(mode) = crate::autonomy::AutonomyMode::parse(raw_mode) else {
                 return (
                     StatusCode::BAD_REQUEST,
-                    Json(json!({"ok": false, "error": format!("invalid autonomy mode '{raw_mode}'")})),
+                    Json(
+                        json!({"ok": false, "error": format!("invalid autonomy mode '{raw_mode}'")}),
+                    ),
                 );
             };
             crate::autonomy::set_mode(mode)
@@ -144,7 +143,9 @@ pub async fn autonomy_post(
         other => {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(json!({"ok": false, "error": format!("unsupported autonomy action '{other}'")})),
+                Json(
+                    json!({"ok": false, "error": format!("unsupported autonomy action '{other}'")}),
+                ),
             );
         }
     };

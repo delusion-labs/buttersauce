@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use buttersauce_blackboard::{Blackboard, BlackboardClient};
-use buttersauce_events::{ButtersauceEvent, AudioCommand, BusOp, BusTopic};
+use buttersauce_events::{AudioCommand, BusOp, BusTopic, ButtersauceEvent};
 use buttersauce_omniscience::{semantic_db_path, SemanticWorkspace};
 use clap::{Parser, Subcommand};
 use uuid::Uuid;
@@ -278,7 +278,8 @@ fn load_bus_secret_from_env_file() -> Option<String> {
     }
     let home = std::env::var("HOME").ok()?;
     let content =
-        std::fs::read_to_string(PathBuf::from(home).join(".config/buttersauce/buttersauce.env")).ok()?;
+        std::fs::read_to_string(PathBuf::from(home).join(".config/buttersauce/buttersauce.env"))
+            .ok()?;
     for line in content.lines() {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix("BUTTERSAUCE_BUS_SECRET=") {
@@ -387,9 +388,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 let ev = match BusTopic::parse(&kind) {
-                    Some(topic) => {
-                        ButtersauceEvent::publish_topic(topic, payload, Some("buttersauce-ctl".into()))
-                    }
+                    Some(topic) => ButtersauceEvent::publish_topic(
+                        topic,
+                        payload,
+                        Some("buttersauce-ctl".into()),
+                    ),
                     None => {
                         eprintln!("warning: untyped ad-hoc topic '{kind}'");
                         ButtersauceEvent::publish(kind, payload, Some("buttersauce-ctl".into()))
@@ -683,10 +686,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 c.subscribe(Some("buttersauce-ctl-life")).await?;
                 let wait_kind = wait.unwrap_or_else(|| format!("{kind}_result"));
                 let ev = match BusTopic::parse(&kind) {
-                    Some(topic) => {
-                        ButtersauceEvent::publish_topic(topic, payload, Some("buttersauce-ctl".into()))
-                    }
-                    None => ButtersauceEvent::publish(kind.clone(), payload, Some("buttersauce-ctl".into())),
+                    Some(topic) => ButtersauceEvent::publish_topic(
+                        topic,
+                        payload,
+                        Some("buttersauce-ctl".into()),
+                    ),
+                    None => ButtersauceEvent::publish(
+                        kind.clone(),
+                        payload,
+                        Some("buttersauce-ctl".into()),
+                    ),
                 };
                 c.publish(ev).await?;
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
@@ -1428,11 +1437,10 @@ async fn run_doctor_checks() -> DoctorReport {
         }),
         Ok(o) => {
             let err_txt = o.stderr.trim().to_string();
-            let apparmor_restricted = std::fs::read_to_string(
-                "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
-            )
-            .ok()
-            .is_some_and(|v| v.trim() == "1");
+            let apparmor_restricted =
+                std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+                    .ok()
+                    .is_some_and(|v| v.trim() == "1");
             let hint = if apparmor_restricted {
                 "Ubuntu AppArmor restricts unprivileged userns (kernel.apparmor_restrict_unprivileged_userns=1). Install a bwrap AppArmor profile or run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0".to_string()
             } else {
@@ -1442,7 +1450,10 @@ async fn run_doctor_checks() -> DoctorReport {
                 id: "bwrap_userns",
                 required: true,
                 status: "fail",
-                detail: format!("bwrap containment probe failed (exit {}): {err_txt}", o.code),
+                detail: format!(
+                    "bwrap containment probe failed (exit {}): {err_txt}",
+                    o.code
+                ),
                 fix_hint: Some(hint),
             });
         }
@@ -1628,14 +1639,16 @@ async fn run_doctor_checks() -> DoctorReport {
     }
 
     // 5. Desktop GTK3 / WebKitGTK & optional hardware hints
-    let webkit_present = std::path::Path::new("/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0").exists()
+    let webkit_present = std::path::Path::new("/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0")
+        .exists()
         || std::path::Path::new("/usr/lib/libwebkit2gtk-4.1.so.0").exists();
     let cam_present = std::fs::read_dir("/sys/class/video4linux")
         .map(|rd| {
             rd.flatten().any(|e| {
                 let name = e.file_name();
                 let node = name.to_string_lossy();
-                node.starts_with("video") && std::path::Path::new("/dev").join(node.as_ref()).exists()
+                node.starts_with("video")
+                    && std::path::Path::new("/dev").join(node.as_ref()).exists()
             })
         })
         .unwrap_or(false);
@@ -1862,7 +1875,10 @@ mod doctor_tests {
         let ws = std::env::temp_dir().join(format!("bs-bt-unit-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&ws).expect("mkdir ws");
         assert!(verify_workspace_boundary(&ws, &ws));
-        assert!(!verify_workspace_boundary(std::path::Path::new("/etc"), &ws));
+        assert!(!verify_workspace_boundary(
+            std::path::Path::new("/etc"),
+            &ws
+        ));
         let (replay_ok, detail) = verify_two_word_challenge_replay();
         assert!(replay_ok, "expected replay guard to pass: {detail}");
         assert!(detail.contains("2-word challenge replay"));

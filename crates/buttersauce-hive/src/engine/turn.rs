@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, AudioCommand, BusTopic, TraceEvent};
+use buttersauce_events::{AudioCommand, BusTopic, ButtersauceEvent, TraceEvent};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -20,9 +20,10 @@ use super::prompt::{
 };
 use super::router::{
     bench_mode, explicit_camera_control_intent, explicit_language_lock_intent,
-    explicit_live_geo_query, explicit_live_sys_inspect_scope, explicit_live_vision_source,
-    explicit_voice_fx_intent, is_high_stakes_query, is_pure_greeting, looks_weak_response,
-    needs_live_screen_context, phantom_geo_stall, phantom_vision_claim, WorldPolicy,
+    explicit_live_geo_query, explicit_live_research_query, explicit_live_sys_inspect_scope,
+    explicit_live_vision_source, explicit_voice_fx_intent, is_high_stakes_query, is_pure_greeting,
+    looks_weak_response, needs_live_screen_context, phantom_geo_stall, phantom_vision_claim,
+    WorldPolicy,
 };
 use super::tools::{execute_tool, select_tools_for_turn};
 use crate::context::SharedSnapshot;
@@ -387,6 +388,73 @@ fn charge_turn_usage(
     *cost_acc += crate::llm::pool::estimate_cost_usd(model, p_tok, c_tok, cfg);
 }
 
+fn geo_fail_closed_speech(geo_res: &Value) -> Option<String> {
+    let ok = geo_res.get("ok").and_then(|v| v.as_bool()) == Some(true);
+    let has_stops = geo_res
+        .get("stops")
+        .and_then(|v| v.as_array())
+        .is_some_and(|stops| !stops.is_empty());
+    if ok && has_stops {
+        return None;
+    }
+    let err = geo_res
+        .get("error")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if err.contains("fresh gps") || err.contains("gps") {
+        Some("I do not have a fresh GPS fix, so I cannot look up nearby places.".into())
+    } else {
+        Some("No verified nearby named place was found from the live GPS origin.".into())
+    }
+}
+
+fn empty_speech_fallback(user_text: &str, used_tools: &[String]) -> String {
+    if used_tools.iter().any(|t| t == "geo_radar") || explicit_live_geo_query(user_text).is_some() {
+        "I could not verify a nearby place from a fresh GPS fix.".into()
+    } else if used_tools.iter().any(|t| t == "web_search")
+        || explicit_live_research_query(user_text).is_some()
+    {
+        "I could not retrieve grounded sources for that question.".into()
+    } else {
+        "I could not produce a grounded spoken answer for that request.".into()
+    }
+}
+
+fn primed_fail_closed_outcome(
+    turn_id: &str,
+    speech: String,
+    route: &str,
+    verifier_type: &str,
+    prompt_tokens: u32,
+    completion_tokens: u32,
+    cost_usd: f64,
+) -> TurnOutcome {
+    TurnOutcome {
+        hud_card: json!({
+            "turn_id": turn_id,
+            "text": speech,
+            "route": route,
+            "turn_status": "Blocked",
+            "verifier_type": verifier_type,
+            "verifier_passed": false,
+        }),
+        speech,
+        route: route.into(),
+        waze_url: None,
+        apple_maps_url: None,
+        google_maps_url: None,
+        streamed_tts: false,
+        prompt_tokens,
+        completion_tokens,
+        cost_usd,
+        escalated: false,
+        verifier_type: verifier_type.into(),
+        verifier_passed: false,
+        family: "deterministic".into(),
+    }
+}
+
 pub struct TurnContext<'a> {
     pub bb: &'a Arc<Blackboard>,
     pub pool: &'a Arc<ProviderPool>,
@@ -422,13 +490,18 @@ fn match_instant_folder_open(raw: &str) -> Option<(&'static str, &'static str)> 
     if words.is_empty() || words.len() > 8 {
         return None;
     }
-    if !words.iter().any(|w| matches!(*w, "open" | "show" | "launch")) {
+    if !words
+        .iter()
+        .any(|w| matches!(*w, "open" | "show" | "launch"))
+    {
         return None;
     }
-    if words
-        .iter()
-        .any(|w| matches!(*w, "and" | "then" | "create" | "delete" | "find" | "search" | "read"))
-    {
+    if words.iter().any(|w| {
+        matches!(
+            *w,
+            "and" | "then" | "create" | "delete" | "find" | "search" | "read"
+        )
+    }) {
         return None;
     }
     for (needle, label, shortcut) in [
@@ -467,10 +540,12 @@ fn match_instant_desktop_py_run(raw: &str) -> Option<std::path::PathBuf> {
     if !has_action {
         return None;
     }
-    if words
-        .iter()
-        .any(|w| matches!(*w, "create" | "delete" | "remove" | "edit" | "fix" | "explain" | "read"))
-    {
+    if words.iter().any(|w| {
+        matches!(
+            *w,
+            "create" | "delete" | "remove" | "edit" | "fix" | "explain" | "read"
+        )
+    }) {
         return None;
     }
     let mentions_desktop_or_py = words.contains(&"desktop") || low.contains(".py");
@@ -587,7 +662,8 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
             );
         let focus_class = crate::screen_session::focus_class();
         let vision_started = std::time::Instant::now();
-        let screen_note = if super::agent_guard::is_buttersauce_window(&window_title, &focus_class) {
+        let screen_note = if super::agent_guard::is_buttersauce_window(&window_title, &focus_class)
+        {
             super::agent_guard::self_window_note().to_string()
         } else {
             match crate::hive_api::run_vision_analyze("screen", &prompt).await {
@@ -1069,8 +1145,8 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     };
     let need_full_sys_ctx = !minimal_chat
         && [
-            "gpu", "cpu", "ram", "vram", "battery", "thermal", "git", "branch", "status",
-            "system", "weather", "sky", "clock", "time", "window", "hardware", "temp",
+            "gpu", "cpu", "ram", "vram", "battery", "thermal", "git", "branch", "status", "system",
+            "weather", "sky", "clock", "time", "window", "hardware", "temp",
         ]
         .iter()
         .any(|k| lower_q.contains(k));
@@ -1112,9 +1188,17 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         }
     }
     let need_goals_ctx = !minimal_chat
-        && ["goal", "objective", "mission", "plan", "focus", "progress", "todo"]
-            .iter()
-            .any(|k| lower_q.contains(k));
+        && [
+            "goal",
+            "objective",
+            "mission",
+            "plan",
+            "focus",
+            "progress",
+            "todo",
+        ]
+        .iter()
+        .any(|k| lower_q.contains(k));
     let goals_block = if need_goals_ctx {
         build_active_goals_block(memory)
     } else {
@@ -1122,18 +1206,23 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     };
     let need_people_ctx = !minimal_chat
         && (has_person_or_vision_cue
-            || ["who", "person", "people", "friend", "wife", "husband", "family", "name", "voice"]
-                .iter()
-                .any(|k| lower_q.contains(k)));
+            || [
+                "who", "person", "people", "friend", "wife", "husband", "family", "name", "voice",
+            ]
+            .iter()
+            .any(|k| lower_q.contains(k)));
     let people_block = if need_people_ctx {
         build_known_people_block(memory)
     } else {
         String::new()
     };
     let need_cam_ctx = !minimal_chat
-        && ["camera", "see", "saw", "desk", "room", "behind", "looking", "vision", "screen", "earlier"]
-            .iter()
-            .any(|k| lower_q.contains(k));
+        && [
+            "camera", "see", "saw", "desk", "room", "behind", "looking", "vision", "screen",
+            "earlier",
+        ]
+        .iter()
+        .any(|k| lower_q.contains(k));
     let cam_timeline_block = if need_cam_ctx {
         crate::vision::recent_timeline_block().await
     } else {
@@ -1231,8 +1320,12 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     };
     messages.push(json!({ "role": "user", "content": user_payload }));
     let action_low = ctx.user_text.to_ascii_lowercase();
-    if (action_low.contains("python") || action_low.contains("script") || action_low.contains(".py"))
-        && (action_low.contains("create") || action_low.contains("write") || action_low.contains("fix"))
+    if (action_low.contains("python")
+        || action_low.contains("script")
+        || action_low.contains(".py"))
+        && (action_low.contains("create")
+            || action_low.contains("write")
+            || action_low.contains("fix"))
         && !action_low.contains("/tmp/")
         && !action_low.contains("desktop")
     {
@@ -1331,10 +1424,65 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 google_maps_url = Some(g);
                 apple_maps_url = Some(a);
             }
+            if let Some(speech) = geo_fail_closed_speech(&geo_res) {
+                return Ok(primed_fail_closed_outcome(
+                    turn_id,
+                    speech,
+                    "native_tools:geo_radar",
+                    "geo_grounding",
+                    turn_prompt_tokens,
+                    turn_completion_tokens,
+                    turn_cost_usd,
+                ));
+            }
             messages.push(json!({
                 "role": "system",
                 "content": format!(
-                    "Live geo_radar result: {geo_res}. Ground your reply strictly in these stops: state the closest 2-3 real places with exact distance_km and address, and confirm the GeoMap pane is updated. If ok is false or stops is empty, say no verified nearby place was found. Never claim you are still analyzing or checking. Do not call tools."
+                    "Live geo_radar result: {geo_res}. Ground your reply strictly in these stops: state the closest 2-3 real places with exact distance_km and address, and confirm the GeoMap pane is updated. If ok is false or stops is empty, say no verified nearby place was found. If the error says a fresh GPS fix is required, say you do not have a fresh GPS fix and cannot look up nearby places. Never claim you are still analyzing or checking. Do not call tools."
+                )
+            }));
+            live_primed = true;
+        } else if let Some(research_q) = explicit_live_research_query(user_text) {
+            bb.emit(ButtersauceEvent::trace(
+                turn_id,
+                TraceEvent::Thought {
+                    step: 0,
+                    phase: "ReAct".into(),
+                    reasoning: format!(
+                        "live research guard: calling web_search(query={research_q})"
+                    ),
+                    model: String::new(),
+                    elapsed_ms: 0,
+                },
+            ))
+            .await;
+            used_tools.push("web_search".to_string());
+            let research_args = json!({ "query": research_q });
+            let (research_res, _) = execute_tool(0, "web_search", &research_args, &ctx).await;
+            turn_tool_records.push((
+                "web_search".to_string(),
+                research_res.get("ok").and_then(|v| v.as_bool()) == Some(true),
+            ));
+            if research_res.get("ok").and_then(|v| v.as_bool()) != Some(true)
+                || research_res
+                    .get("links")
+                    .and_then(|v| v.as_array())
+                    .is_none_or(|links| links.is_empty())
+            {
+                return Ok(primed_fail_closed_outcome(
+                    turn_id,
+                    "I could not retrieve grounded sources for that question.".into(),
+                    "native_tools:web_search",
+                    "research_grounding",
+                    turn_prompt_tokens,
+                    turn_completion_tokens,
+                    turn_cost_usd,
+                ));
+            }
+            messages.push(json!({
+                "role": "system",
+                "content": format!(
+                    "Live web_search result: {research_res}. Ground your reply strictly in spoken/text and links from this result. Stay on the operator query topic. If ok is false or links is empty, say no grounded sources were found. Do not invent citations. Do not call tools."
                 )
             }));
             live_primed = true;
@@ -1475,6 +1623,60 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                     outcome.completion_tokens,
                     hive_cfg.as_ref(),
                 );
+            } else if let Some(research_q) = explicit_live_research_query(user_text) {
+                bb.emit(ButtersauceEvent::trace(
+                    turn_id,
+                    TraceEvent::Thought {
+                        step: step as u8,
+                        phase: "ReAct".into(),
+                        reasoning: format!(
+                            "live research guard: calling web_search(query={research_q})"
+                        ),
+                        model: outcome.model.clone(),
+                        elapsed_ms: outcome.ttft_ms,
+                    },
+                ))
+                .await;
+                used_tools.push("web_search".to_string());
+                let research_args = json!({ "query": research_q });
+                let (research_res, _) =
+                    execute_tool(step as u8, "web_search", &research_args, &ctx).await;
+                turn_tool_records.push((
+                    "web_search".to_string(),
+                    research_res.get("ok").and_then(|v| v.as_bool()) == Some(true),
+                ));
+                messages.push(json!({
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "live_research_guard",
+                        "type": "function",
+                        "function": {
+                            "name": "web_search",
+                            "arguments": research_args.to_string(),
+                        }
+                    }],
+                }));
+                messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": "live_research_guard",
+                    "name": "web_search",
+                    "content": research_res.to_string(),
+                }));
+                messages.push(json!({
+                    "role": "system",
+                    "content": "Ground your reply strictly in the live `web_search` result above. Stay on the operator query topic. If ok is false or links is empty, say no grounded sources were found. Do not invent citations."
+                }));
+                outcome = pool.chat_with_tools(tier, &messages, &[], 1024).await?;
+                charge_turn_usage(
+                    &mut turn_prompt_tokens,
+                    &mut turn_completion_tokens,
+                    &mut turn_cost_usd,
+                    &outcome.model,
+                    outcome.prompt_tokens,
+                    outcome.completion_tokens,
+                    hive_cfg.as_ref(),
+                );
             } else if let Some(scope) = explicit_live_sys_inspect_scope(user_text) {
                 bb.emit(ButtersauceEvent::trace(
                     turn_id,
@@ -1566,9 +1768,20 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                     "name": "geo_radar",
                     "content": geo_res.to_string(),
                 }));
+                if let Some(speech) = geo_fail_closed_speech(&geo_res) {
+                    return Ok(primed_fail_closed_outcome(
+                        turn_id,
+                        speech,
+                        "native_tools:geo_radar",
+                        "geo_grounding",
+                        turn_prompt_tokens,
+                        turn_completion_tokens,
+                        turn_cost_usd,
+                    ));
+                }
                 messages.push(json!({
                     "role": "system",
-                    "content": "Ground your reply strictly in the live `geo_radar` stops above: state the closest 2-3 real places with exact distance_km and address, and confirm the GeoMap pane is updated. Never claim you are still analyzing or checking."
+                    "content": "Ground your reply strictly in the live `geo_radar` stops above: state the closest 2-3 real places with exact distance_km and address, and confirm the GeoMap pane is updated. If the result says a fresh GPS fix is required, say you do not have a fresh GPS fix and cannot look up nearby places. Never claim you are still analyzing or checking."
                 }));
                 outcome = pool.chat_with_tools(tier, &messages, &[], 1024).await?;
                 charge_turn_usage(
@@ -1805,6 +2018,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         }
 
         if outcome.tool_calls.is_empty()
+            && !live_primed
             && super::agent_guard::should_force_continuation(
                 user_text,
                 &outcome.text,
@@ -2308,7 +2522,10 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
             .await;
 
             let raw_text = strip_model_xml_tags(&outcome.text);
-            let speech = sanitize_for_speech(&raw_text);
+            let mut speech = sanitize_for_speech(&raw_text);
+            if speech.trim().is_empty() {
+                speech = empty_speech_fallback(user_text, &used_tools);
+            }
             let turn_verified =
                 verifier_passed && !speech.trim().is_empty() && !vision_failed_this_turn;
             store_last_turn_skills(&matched_skill_names);
@@ -3014,7 +3231,8 @@ mod slice2_tests {
 
     #[tokio::test]
     async fn record_model_call_checked_surfaces_db_write_failure() {
-        let dir = std::env::temp_dir().join(format!("buttersauce_turn_log_{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce_turn_log_{}", uuid::Uuid::new_v4()));
         if let Err(err) = std::fs::create_dir_all(&dir) {
             panic!("failed creating temp dir: {err}");
         }
@@ -3057,8 +3275,10 @@ mod slice2_tests {
 
     #[tokio::test]
     async fn log_model_call_outcome_persists_failed_primary_and_winning_fallback() {
-        let dir =
-            std::env::temp_dir().join(format!("buttersauce_turn_model_calls_{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!(
+            "buttersauce_turn_model_calls_{}",
+            uuid::Uuid::new_v4()
+        ));
         if let Err(err) = std::fs::create_dir_all(&dir) {
             panic!("failed creating temp dir: {err}");
         }

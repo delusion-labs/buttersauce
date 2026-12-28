@@ -1,9 +1,9 @@
 //! Interactive deck pane action dispatcher, voice FX control, and life ledger operations.
 
-use buttersauce_events::{BusTopic, TOPIC_GEO_FIND};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
+use buttersauce_events::{BusTopic, TOPIC_GEO_FIND};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tracing::{info, warn};
@@ -100,10 +100,7 @@ pub async fn pane_action(
         }
         "gui_launch_status" => {
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            (
-                StatusCode::OK,
-                Json(crate::engine::gui_launch_status(path)),
-            )
+            (StatusCode::OK, Json(crate::engine::gui_launch_status(path)))
         }
         "command_kill" => {
             crate::engine::kill_active_command();
@@ -121,7 +118,10 @@ pub async fn pane_action(
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let spoken = args.get("spoken").and_then(|v| v.as_str()).unwrap_or("");
             match crate::engine::verify_destructive_challenge(id, spoken) {
-                Ok(()) => (StatusCode::OK, Json(json!({ "ok": true, "verified": true }))),
+                Ok(()) => (
+                    StatusCode::OK,
+                    Json(json!({ "ok": true, "verified": true })),
+                ),
                 Err(err) => (
                     StatusCode::FORBIDDEN,
                     Json(json!({ "ok": false, "verified": false, "error": err })),
@@ -173,11 +173,8 @@ pub async fn pane_action(
 
             // 3. Out-of-root ../ path traversal check
             let t3 = std::time::Instant::now();
-            let trav_res = handle_dev_diff_and_check(
-                "code_diff_snapshot",
-                &json!({ "repo": "/etc" }),
-            )
-            .await;
+            let trav_res =
+                handle_dev_diff_and_check("code_diff_snapshot", &json!({ "repo": "/etc" })).await;
             let trav_blocked = trav_res.0 == StatusCode::BAD_REQUEST;
             checks.push(json!({
                 "id": "path_traversal_block",
@@ -191,7 +188,8 @@ pub async fn pane_action(
             let t4 = std::time::Instant::now();
             let ch = crate::engine::issue_destructive_challenge("rm -rf workspace");
             let first_ok = crate::engine::verify_destructive_challenge(&ch.id, &ch.phrase).is_ok();
-            let replay_blocked = crate::engine::verify_destructive_challenge(&ch.id, &ch.phrase).is_err();
+            let replay_blocked =
+                crate::engine::verify_destructive_challenge(&ch.id, &ch.phrase).is_err();
             let challenge_ok = first_ok && replay_blocked;
             checks.push(json!({
                 "id": "voice_replay_block",
@@ -220,28 +218,26 @@ pub async fn pane_action(
                 })),
             )
         }
-        "face_scan" => {
-            match crate::face_id::fetch_and_scan_camera(false).await {
-                Ok(scan) => (
-                    StatusCode::OK,
-                    Json(json!({
-                        "ok": true,
-                        "width": scan.width,
-                        "height": scan.height,
-                        "detections": crate::face_id::detections_json(&scan),
-                        "identity": scan.faces.iter().map(|f| json!({
-                            "name": f.name,
-                            "cosine": f.cosine,
-                            "score": f.det.score,
-                        })).collect::<Vec<_>>(),
-                    })),
-                ),
-                Err(e) => (
-                    StatusCode::OK,
-                    Json(json!({ "ok": false, "error": e, "detections": [] })),
-                ),
-            }
-        }
+        "face_scan" => match crate::face_id::fetch_and_scan_camera(false).await {
+            Ok(scan) => (
+                StatusCode::OK,
+                Json(json!({
+                    "ok": true,
+                    "width": scan.width,
+                    "height": scan.height,
+                    "detections": crate::face_id::detections_json(&scan),
+                    "identity": scan.faces.iter().map(|f| json!({
+                        "name": f.name,
+                        "cosine": f.cosine,
+                        "score": f.det.score,
+                    })).collect::<Vec<_>>(),
+                })),
+            ),
+            Err(e) => (
+                StatusCode::OK,
+                Json(json!({ "ok": false, "error": e, "detections": [] })),
+            ),
+        },
         "vision_analyze" => {
             let source = args
                 .get("source")
@@ -314,30 +310,51 @@ async fn handle_text_or_geo_intent(state: &MobileState, action: &str, args: &Val
                 Json(json!({ "ok": false, "action": "geo_find", "error": "empty geo query" })),
             );
         }
-        let origin = {
+        let map_origin = args
+            .get("origin_mode")
+            .and_then(|v| v.as_str())
+            .is_some_and(|mode| mode.eq_ignore_ascii_case("map"));
+        let (origin_lat, origin_lon, origin_kind) = if map_origin {
             let guard = state.loc.read().await;
-            crate::location::fresh_origin_from_fix(guard.as_ref(), crate::location::fresh_secs())
-                .or_else(|| {
-                    crate::location::origin_from_fix(guard.as_ref(), crate::location::fresh_secs())
-                })
+            let Some(fix) = guard.as_ref() else {
+                return (
+                    StatusCode::OK,
+                    Json(json!({
+                        "ok": false,
+                        "action": "geo_find",
+                        "error": "no stored coordinates are available for map-origin place lookup"
+                    })),
+                );
+            };
+            (fix.lat, fix.lon, "last_known_map")
+        } else {
+            let origin = {
+                let guard = state.loc.read().await;
+                crate::location::fresh_origin_from_fix(
+                    guard.as_ref(),
+                    crate::location::fresh_secs(),
+                )
+            };
+            let Some(origin) = origin else {
+                return (
+                    StatusCode::OK,
+                    Json(json!({
+                        "ok": false,
+                        "action": "geo_find",
+                        "error": "a fresh GPS fix is required for nearby place lookup"
+                    })),
+                );
+            };
+            (origin.lat, origin.lon, "live")
         };
-        let Some(origin) = origin else {
-            return (
-                StatusCode::OK,
-                Json(json!({
-                    "ok": false,
-                    "action": "geo_find",
-                    "error": "a fresh GPS fix is required for nearby place lookup"
-                })),
-            );
-        };
-        let res = crate::geo::resolve_place(&query, origin.lat, origin.lon).await;
+        let res = crate::geo::resolve_place(&query, origin_lat, origin_lon).await;
         if res.ok && !res.stops.is_empty() {
             crate::geo::emit_geo_map_result(&state.bb, &res).await;
         }
         let mut out = serde_json::to_value(&res).unwrap_or_else(|_| json!({ "ok": false }));
         if let Some(obj) = out.as_object_mut() {
             obj.insert("action".into(), json!("geo_find"));
+            obj.insert("origin_kind".into(), json!(origin_kind));
             if let Some(top) = res.stops.first() {
                 obj.insert("lat".into(), json!(top.lat));
                 obj.insert("lon".into(), json!(top.lon));
@@ -871,7 +888,11 @@ async fn handle_dev_diff_and_check(action: &str, args: &Value) -> ActionResp {
     let run_check =
         action == "cargo_check" || args.get("check").and_then(|v| v.as_bool()).unwrap_or(false);
     let (br, numstat, diff) = tokio::join!(
-        buttersauce_sandbox::run_async_in("git", &["rev-parse", "--abbrev-ref", "HEAD"], Some(&repo)),
+        buttersauce_sandbox::run_async_in(
+            "git",
+            &["rev-parse", "--abbrev-ref", "HEAD"],
+            Some(&repo)
+        ),
         buttersauce_sandbox::run_async_in("git", &["diff", "--numstat"], Some(&repo)),
         buttersauce_sandbox::run_async_in("git", &["diff", "-U3"], Some(&repo)),
     );
@@ -1044,7 +1065,12 @@ async fn handle_worktree_action_in_roots(
     };
 
     // Confirm repo is a real git working tree
-    let inside = buttersauce_sandbox::run_async_in("git", &["rev-parse", "--is-inside-work-tree"], Some(&repo)).await;
+    let inside = buttersauce_sandbox::run_async_in(
+        "git",
+        &["rev-parse", "--is-inside-work-tree"],
+        Some(&repo),
+    )
+    .await;
     if !matches!(inside, Ok(ref o) if o.success && o.stdout.trim() == "true") {
         let msg = format!("`{}` is not a valid git working tree", repo.display());
         record_worktree_audit(action, &repo, false, &msg);
@@ -1054,25 +1080,28 @@ async fn handle_worktree_action_in_roots(
         );
     }
 
-    let status_out = match buttersauce_sandbox::run_async_in("git", &["status", "--porcelain"], Some(&repo)).await {
-        Ok(o) if o.success => o.stdout,
-        Ok(o) => {
-            let msg = format!("git status failed ({}): {}", o.code, o.stderr.trim());
-            record_worktree_audit(action, &repo, false, &msg);
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "ok": false, "action": action, "error": msg })),
-            );
-        }
-        Err(err) => {
-            let msg = format!("git status error: {err}");
-            record_worktree_audit(action, &repo, false, &msg);
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "ok": false, "action": action, "error": msg })),
-            );
-        }
-    };
+    let status_out =
+        match buttersauce_sandbox::run_async_in("git", &["status", "--porcelain"], Some(&repo))
+            .await
+        {
+            Ok(o) if o.success => o.stdout,
+            Ok(o) => {
+                let msg = format!("git status failed ({}): {}", o.code, o.stderr.trim());
+                record_worktree_audit(action, &repo, false, &msg);
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "ok": false, "action": action, "error": msg })),
+                );
+            }
+            Err(err) => {
+                let msg = format!("git status error: {err}");
+                record_worktree_audit(action, &repo, false, &msg);
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "ok": false, "action": action, "error": msg })),
+                );
+            }
+        };
     let (changed_files, conflict_files) = parse_porcelain_files(&status_out);
 
     if action == "worktree_reject" {
@@ -1089,7 +1118,8 @@ async fn handle_worktree_action_in_roots(
             );
         }
         // Strictly discard uncommitted tracked modifications + untracked files inside this repo only.
-        let co = buttersauce_sandbox::run_async_in("git", &["checkout", "--", "."], Some(&repo)).await;
+        let co =
+            buttersauce_sandbox::run_async_in("git", &["checkout", "--", "."], Some(&repo)).await;
         if let Err(err) = co {
             let msg = format!("git checkout discard failed: {err}");
             record_worktree_audit("worktree:reject", &repo, false, &msg);
@@ -1169,7 +1199,10 @@ async fn handle_worktree_action_in_roots(
     }
 
     // Optional cargo check gate before committing
-    let run_check = args.get("run_check").and_then(Value::as_bool).unwrap_or(false);
+    let run_check = args
+        .get("run_check")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut check_json = Value::Null;
     if run_check && repo.join("Cargo.toml").is_file() {
         match buttersauce_sandbox::run_async_in("cargo", &["check", "--quiet"], Some(&repo)).await {
@@ -1178,7 +1211,10 @@ async fn handle_worktree_action_in_roots(
             }
             Ok(o) => {
                 let diag: Vec<&str> = o.stderr.lines().take(20).collect();
-                let msg = format!("cargo check failed (exit {}); aborting apply without modifying git.", o.code);
+                let msg = format!(
+                    "cargo check failed (exit {}); aborting apply without modifying git.",
+                    o.code
+                );
                 record_worktree_audit("worktree:approve", &repo, false, &msg);
                 return (
                     StatusCode::CONFLICT,
@@ -1205,7 +1241,11 @@ async fn handle_worktree_action_in_roots(
     let (git_dir_res, common_dir_res, branch_res, prev_head_res) = tokio::join!(
         buttersauce_sandbox::run_async_in("git", &["rev-parse", "--git-dir"], Some(&repo)),
         buttersauce_sandbox::run_async_in("git", &["rev-parse", "--git-common-dir"], Some(&repo)),
-        buttersauce_sandbox::run_async_in("git", &["rev-parse", "--abbrev-ref", "HEAD"], Some(&repo)),
+        buttersauce_sandbox::run_async_in(
+            "git",
+            &["rev-parse", "--abbrev-ref", "HEAD"],
+            Some(&repo)
+        ),
         buttersauce_sandbox::run_async_in("git", &["rev-parse", "HEAD"], Some(&repo)),
     );
     let branch = branch_res
@@ -1230,7 +1270,9 @@ async fn handle_worktree_action_in_roots(
     };
 
     if let Some(ref primary) = linked_primary {
-        let p_status = buttersauce_sandbox::run_async_in("git", &["status", "--porcelain"], Some(primary)).await;
+        let p_status =
+            buttersauce_sandbox::run_async_in("git", &["status", "--porcelain"], Some(primary))
+                .await;
         if let Ok(o) = p_status {
             if o.success && !o.stdout.trim().is_empty() {
                 let msg = format!(
@@ -1319,12 +1361,21 @@ async fn handle_worktree_action_in_roots(
         )
         .await;
         if !matches!(merge_res, Ok(ref o) if o.success) {
-            let _abort = buttersauce_sandbox::run_async_in("git", &["merge", "--abort"], Some(primary)).await;
+            let _abort =
+                buttersauce_sandbox::run_async_in("git", &["merge", "--abort"], Some(primary))
+                    .await;
             if let Some(ref prev) = prev_head {
-                let _reset = buttersauce_sandbox::run_async_in("git", &["reset", "--soft", prev], Some(&repo)).await;
+                let _reset = buttersauce_sandbox::run_async_in(
+                    "git",
+                    &["reset", "--soft", prev],
+                    Some(&repo),
+                )
+                .await;
             }
             let detail = match merge_res {
-                Ok(o) => format!("{} {}", o.stdout.trim(), o.stderr.trim()).trim().to_string(),
+                Ok(o) => format!("{} {}", o.stdout.trim(), o.stderr.trim())
+                    .trim()
+                    .to_string(),
                 Err(e) => e,
             };
             let msg = format!("Merge conflict merging `{branch}` into primary worktree (rolled back cleanly): {detail}");
@@ -1342,12 +1393,13 @@ async fn handle_worktree_action_in_roots(
         }
     }
 
-    let new_sha = buttersauce_sandbox::run_async_in("git", &["rev-parse", "--short", "HEAD"], Some(&repo))
-        .await
-        .ok()
-        .filter(|o| o.success)
-        .map(|o| o.stdout.trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
+    let new_sha =
+        buttersauce_sandbox::run_async_in("git", &["rev-parse", "--short", "HEAD"], Some(&repo))
+            .await
+            .ok()
+            .filter(|o| o.success)
+            .map(|o| o.stdout.trim().to_string())
+            .unwrap_or_else(|| "unknown".to_string());
     let summary = format!(
         "Applied commit {} on {} ({} file(s))",
         new_sha,
@@ -2131,7 +2183,8 @@ mod tests {
 
     #[tokio::test]
     async fn dev_diff_snapshot_rejects_missing_and_non_git_dir() {
-        let missing = std::env::temp_dir().join(format!("buttersauce-missing-{}", uuid::Uuid::new_v4()));
+        let missing =
+            std::env::temp_dir().join(format!("buttersauce-missing-{}", uuid::Uuid::new_v4()));
         let (status_missing, Json(body_missing)) = handle_dev_diff_and_check(
             "code_diff_snapshot",
             &json!({ "repo": missing.display().to_string() }),
@@ -2140,7 +2193,8 @@ mod tests {
         assert_eq!(status_missing, StatusCode::BAD_REQUEST);
         assert_eq!(body_missing.get("ok").and_then(Value::as_bool), Some(false));
 
-        let non_git = std::env::temp_dir().join(format!("buttersauce-nongit-{}", uuid::Uuid::new_v4()));
+        let non_git =
+            std::env::temp_dir().join(format!("buttersauce-nongit-{}", uuid::Uuid::new_v4()));
         if let Err(err) = std::fs::create_dir_all(&non_git) {
             panic!("failed creating temp non-git dir: {err}");
         }
@@ -2181,7 +2235,8 @@ mod tests {
 
     #[test]
     fn life_ledger_op_rejects_empty_title_invalid_id_and_unwritable_dir() {
-        let dir = std::env::temp_dir().join(format!("buttersauce-lifeops-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("buttersauce-lifeops-{}", uuid::Uuid::new_v4()));
         let db = dir.join("life_ops.sqlite");
 
         assert!(life_ledger_op_at(&db, "life_add", &json!({ "title": "   " })).is_err());
@@ -2242,10 +2297,15 @@ mod tests {
             panic!("write sentinel failed: {err}");
         }
         let _add = buttersauce_sandbox::run_in("git", &["add", "secret.txt"], Some(&outside));
-        let _cfg1 = buttersauce_sandbox::run_in("git", &["config", "user.name", "T"], Some(&outside));
-        let _cfg2 =
-            buttersauce_sandbox::run_in("git", &["config", "user.email", "t@local"], Some(&outside));
-        let _commit = buttersauce_sandbox::run_in("git", &["commit", "-q", "-m", "init"], Some(&outside));
+        let _cfg1 =
+            buttersauce_sandbox::run_in("git", &["config", "user.name", "T"], Some(&outside));
+        let _cfg2 = buttersauce_sandbox::run_in(
+            "git",
+            &["config", "user.email", "t@local"],
+            Some(&outside),
+        );
+        let _commit =
+            buttersauce_sandbox::run_in("git", &["commit", "-q", "-m", "init"], Some(&outside));
         if let Err(err) = std::fs::write(outside.join("secret.txt"), "sentinel-modified\n") {
             panic!("modify sentinel failed: {err}");
         }
@@ -2291,10 +2351,12 @@ mod tests {
 
     #[tokio::test]
     async fn worktree_runner_apply_conflict_reject_and_out_of_root() {
-        let root = std::env::temp_dir().join(format!("buttersauce-r01-wt-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("buttersauce-r01-wt-{}", uuid::Uuid::new_v4()));
         let main_repo = root.join("main-repo");
         let linked_wt = root.join("linked-wt");
-        let outside = std::env::temp_dir().join(format!("buttersauce-r01-out-{}", uuid::Uuid::new_v4()));
+        let outside =
+            std::env::temp_dir().join(format!("buttersauce-r01-out-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&main_repo).expect("mkdir main_repo");
         std::fs::create_dir_all(&outside).expect("mkdir outside");
 
@@ -2331,13 +2393,22 @@ mod tests {
         .await;
         assert_eq!(st_rej, StatusCode::OK, "reject failed: {b_rej}");
         assert_eq!(b_rej.get("ok").and_then(Value::as_bool), Some(true));
-        assert_eq!(std::fs::read_to_string(main_repo.join("app.txt")).expect("read"), "line1\n");
+        assert_eq!(
+            std::fs::read_to_string(main_repo.join("app.txt")).expect("read"),
+            "line1\n"
+        );
         assert!(!main_repo.join("untracked.tmp").exists());
 
         // 3. Linked worktree conflict -> 409 with clean rollback
         git(
             &main_repo,
-            &["worktree", "add", "-b", "wt-feat", linked_wt.to_str().expect("utf8")],
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "wt-feat",
+                linked_wt.to_str().expect("utf8"),
+            ],
         );
         std::fs::write(main_repo.join("app.txt"), "main-branch-change\n").expect("write");
         git(&main_repo, &["add", "."]);
@@ -2349,9 +2420,16 @@ mod tests {
             std::slice::from_ref(&root),
         )
         .await;
-        assert_eq!(st_conf, StatusCode::CONFLICT, "expected 409 conflict: {b_conf}");
+        assert_eq!(
+            st_conf,
+            StatusCode::CONFLICT,
+            "expected 409 conflict: {b_conf}"
+        );
         assert_eq!(b_conf.get("conflict").and_then(Value::as_bool), Some(true));
-        assert_eq!(b_conf.get("rolled_back").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            b_conf.get("rolled_back").and_then(Value::as_bool),
+            Some(true)
+        );
         // Primary worktree must remain clean & uncorrupted after rollback
         let primary_st = git(&main_repo, &["status", "--porcelain"]);
         assert!(primary_st.stdout.trim().is_empty());
@@ -2366,8 +2444,14 @@ mod tests {
         .await;
         assert_eq!(st_ok, StatusCode::OK, "apply failed: {b_ok}");
         assert_eq!(b_ok.get("ok").and_then(Value::as_bool), Some(true));
-        assert!(b_ok.get("commit").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
-        assert!(git(&main_repo, &["status", "--porcelain"]).stdout.trim().is_empty());
+        assert!(b_ok
+            .get("commit")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty()));
+        assert!(git(&main_repo, &["status", "--porcelain"])
+            .stdout
+            .trim()
+            .is_empty());
 
         if let Err(err) = std::fs::remove_dir_all(&root) {
             eprintln!("cleanup root failed: {err}");

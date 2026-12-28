@@ -85,7 +85,8 @@ pub fn default_home_dir() -> PathBuf {
 }
 
 pub fn default_repo_dir() -> PathBuf {
-    if let Ok(r) = std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO")) {
+    if let Ok(r) = std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO"))
+    {
         let t = r.trim();
         if !t.is_empty() {
             return PathBuf::from(t);

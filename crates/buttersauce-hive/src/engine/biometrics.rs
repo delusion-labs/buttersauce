@@ -240,7 +240,8 @@ mod tests {
         assert!(low_prob.contains("reply_language_lock"));
         assert!(low_prob.contains("English"));
 
-        let high_prob = format_heard_language_hint(Some("pt"), 0.92, "Olá Buttersauce, tudo bem?", None);
+        let high_prob =
+            format_heard_language_hint(Some("pt"), 0.92, "Olá Buttersauce, tudo bem?", None);
         assert!(high_prob.contains("Portuguese"));
         assert!(high_prob.contains("language alone NEVER identifies"));
 

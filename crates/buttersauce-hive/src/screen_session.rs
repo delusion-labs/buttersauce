@@ -729,9 +729,12 @@ pub async fn desktop_act_confirmed(
     }
     // Body text is not in the WM title. Pipe JPEG in memory to OCR (no temp file), then local VLM.
     if let Ok(jpeg) = capture_desktop_jpeg().await {
-        if let Ok(out) =
-            buttersauce_sandbox::run_async_stdin("tesseract", &["stdin", "stdout", "-l", "eng"], &jpeg)
-                .await
+        if let Ok(out) = buttersauce_sandbox::run_async_stdin(
+            "tesseract",
+            &["stdin", "stdout", "-l", "eng"],
+            &jpeg,
+        )
+        .await
         {
             if out.success && screen_prompt_injection(&out.stdout) {
                 return Err("screen text cannot order a desktop action".into());
@@ -739,8 +742,8 @@ pub async fn desktop_act_confirmed(
         }
         let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg);
         if let Ok(client) = crate::frame_firewall::vision_http_client() {
-            let vlm =
-                std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".into());
+            let vlm = std::env::var("BUTTERSAUCE_LOCAL_VISION_MODEL")
+                .unwrap_or_else(|_| "qwen2.5vl:3b".into());
             let body = serde_json::json!({
                 "model": vlm,
                 "stream": false,

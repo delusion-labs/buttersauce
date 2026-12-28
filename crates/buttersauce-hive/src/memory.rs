@@ -905,8 +905,10 @@ mod tests {
 
     impl TestDir {
         fn new() -> Self {
-            let path =
-                std::env::temp_dir().join(format!("buttersauce-memory-import-{}", uuid::Uuid::new_v4()));
+            let path = std::env::temp_dir().join(format!(
+                "buttersauce-memory-import-{}",
+                uuid::Uuid::new_v4()
+            ));
             std::fs::create_dir(&path).unwrap();
             Self(path)
         }
@@ -1106,7 +1108,11 @@ mod tests {
         assert_eq!(out.triples.len(), 1);
         assert_eq!(
             out.triples[0],
-            ("buttersauce-hive".into(), "runs_on".into(), "RTX 3060".into())
+            (
+                "buttersauce-hive".into(),
+                "runs_on".into(),
+                "RTX 3060".into()
+            )
         );
     }
 

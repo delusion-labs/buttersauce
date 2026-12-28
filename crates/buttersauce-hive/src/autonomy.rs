@@ -167,7 +167,8 @@ pub fn configured_fast_voice_model() -> String {
 
 /// Best-effort non-blocking PipeWire/PulseAudio check for another app holding a mic/call stream.
 pub fn detect_active_call_stream() -> bool {
-    let Ok(out) = buttersauce_sandbox::run_in("pactl", &["list", "short", "source-outputs"], None) else {
+    let Ok(out) = buttersauce_sandbox::run_in("pactl", &["list", "short", "source-outputs"], None)
+    else {
         return false;
     };
     if !out.success {
@@ -175,7 +176,9 @@ pub fn detect_active_call_stream() -> bool {
     }
     out.stdout.lines().any(|line| {
         let low = line.to_ascii_lowercase();
-        !low.trim().is_empty() && !low.contains("buttersauce-audio") && !low.contains("buttersauce_audio")
+        !low.trim().is_empty()
+            && !low.contains("buttersauce-audio")
+            && !low.contains("buttersauce_audio")
     })
 }
 
@@ -563,7 +566,11 @@ pub fn set_mode(mode: AutonomyMode) -> Result<Value, String> {
     };
     guard.set_mode_at(mode, ts);
     guard.save_to(&state_file_path())?;
-    record_autonomy_turn_log("mode_changed", mode.as_str(), &format!("Autonomy mode set to {}", mode.as_str()));
+    record_autonomy_turn_log(
+        "mode_changed",
+        mode.as_str(),
+        &format!("Autonomy mode set to {}", mode.as_str()),
+    );
     Ok(json!({
         "ok": true,
         "mode": guard.mode,

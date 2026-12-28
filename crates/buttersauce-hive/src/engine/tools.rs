@@ -745,9 +745,17 @@ pub(super) fn select_tools_for_turn(user_text: &str, tier: crate::llm::Tier) -> 
         ]
         .iter()
         .any(|k| operator_line.contains(k));
-    let asks_web = ["search the web", "search for", "look up", "google"]
-        .iter()
-        .any(|k| mentions(&lower, k));
+    let asks_web = [
+        "search the web",
+        "search for",
+        "look up",
+        "google",
+        "research",
+        "according to",
+        "latest news",
+    ]
+    .iter()
+    .any(|k| mentions(&lower, k));
     let asks_recall = ["recall", "do you remember", "what did i say", "from memory"]
         .iter()
         .any(|k| mentions(&lower, k));
@@ -763,7 +771,7 @@ pub(super) fn select_tools_for_turn(user_text: &str, tier: crate::llm::Tier) -> 
         "lab",
         "life",
         "diff",
-        "research",
+        "research pane",
         "sky",
         "activity",
         "memory pane",
@@ -835,15 +843,7 @@ pub(super) fn select_tools_for_turn(user_text: &str, tier: crate::llm::Tier) -> 
         .any(|k| mentions(&lower, k));
     let need_orchestrate = tier == crate::llm::Tier::DeepReasoning
         || [
-            "mission",
-            "goal",
-            "skill",
-            "hive",
-            "model",
-            "api",
-            "mcp",
-            "tool",
-            "delegate",
+            "mission", "goal", "skill", "hive", "model", "api", "mcp", "tool", "delegate",
         ]
         .iter()
         .any(|k| mentions(&lower, k));
@@ -1186,7 +1186,9 @@ pub(super) async fn execute_tool_attempt(
     }
 
     let mut geo_links = None;
-    let fault_err: Option<String> = if std::env::var("BUTTERSAUCE_FAULT_INJECT").as_deref() == Ok("1") {
+    let fault_err: Option<String> = if std::env::var("BUTTERSAUCE_FAULT_INJECT").as_deref()
+        == Ok("1")
+    {
         let cfg_path = std::env::temp_dir().join("buttersauce_fault_inject.json");
         std::fs::read_to_string(&cfg_path)
             .ok()
@@ -1550,19 +1552,14 @@ pub(super) async fn execute_tool_attempt(
                     (olat, olon, "override", None, Some("override".to_string()))
                 } else {
                     let g = loc.read().await;
-                    let nav = location::fresh_origin_from_fix(g.as_ref(), location::fresh_secs())
-                        .or_else(|| location::origin_from_fix(g.as_ref(), location::fresh_secs()));
+                    let nav = location::fresh_origin_from_fix(g.as_ref(), location::fresh_secs());
                     let Some(nav) = nav else {
                         return (
                             json!({"ok": false, "error": "a fresh GPS fix is required for nearby place lookup"}),
                             geo_links,
                         );
                     };
-                    let kind = match nav.kind {
-                        location::OriginKind::Live => "live",
-                        location::OriginKind::Stale => "last_verified_fix",
-                    };
-                    (nav.lat, nav.lon, kind, nav.age_secs, nav.source)
+                    (nav.lat, nav.lon, "live", nav.age_secs, nav.source)
                 };
                 let res = geo::resolve_place(q, lat, lon).await;
                 if res.ok {
@@ -1650,9 +1647,11 @@ pub(super) async fn execute_tool_attempt(
                         }))
                         .await;
                     }
-                    let stop_res =
-                        buttersauce_sandbox::run_async("systemctl", &["--user", "stop", "buttersauce-camera"])
-                            .await;
+                    let stop_res = buttersauce_sandbox::run_async(
+                        "systemctl",
+                        &["--user", "stop", "buttersauce-camera"],
+                    )
+                    .await;
                     let ok = stop_res.as_ref().is_ok_and(|o| o.success);
                     crate::vision::clear_timeline().await;
                     json!({ "ok": ok, "camera_active": false, "closed_hud": true })
@@ -1900,12 +1899,18 @@ pub(super) async fn execute_tool_attempt(
                         "BUTTERSAUCE · Vision",
                         HudSlot::TopRightTelemetry,
                     )),
-                    "map" | "geo_map" => {
-                        Some(("geo_map", "map.html", "BUTTERSAUCE · Map", HudSlot::CenterMap))
-                    }
-                    "sky" | "sky_hub" | "skyhub" => {
-                        Some(("sky_hub", "sky.html", "BUTTERSAUCE · Sky Hub", HudSlot::CenterMap))
-                    }
+                    "map" | "geo_map" => Some((
+                        "geo_map",
+                        "map.html",
+                        "BUTTERSAUCE · Map",
+                        HudSlot::CenterMap,
+                    )),
+                    "sky" | "sky_hub" | "skyhub" => Some((
+                        "sky_hub",
+                        "sky.html",
+                        "BUTTERSAUCE · Sky Hub",
+                        HudSlot::CenterMap,
+                    )),
                     "code_diff" | "diff" => Some((
                         "code_diff",
                         "diff.html",
@@ -2195,8 +2200,7 @@ pub(super) async fn execute_tool_attempt(
                 let search = args.get("search").and_then(|v| v.as_str());
                 let mut written = desk_tools::workspace_write_op(path, content, mode, search);
                 if written.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-                    written["post_edit_check"] =
-                        super::coder_tools::verify_edited_path(path).await;
+                    written["post_edit_check"] = super::coder_tools::verify_edited_path(path).await;
                 }
                 written
             }
@@ -2238,8 +2242,14 @@ pub(super) async fn execute_tool_attempt(
             }
             "edit_file" => {
                 let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                let old_string = args.get("old_string").and_then(|v| v.as_str()).unwrap_or("");
-                let new_string = args.get("new_string").and_then(|v| v.as_str()).unwrap_or("");
+                let old_string = args
+                    .get("old_string")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let new_string = args
+                    .get("new_string")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let mut edited = super::coder_tools::edit_file_op(path, old_string, new_string);
                 if edited.get("ok").and_then(|v| v.as_bool()) == Some(true) {
                     let check = super::coder_tools::verify_edited_path(path).await;

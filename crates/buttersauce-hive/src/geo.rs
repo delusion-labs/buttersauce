@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use buttersauce_blackboard::Blackboard;
-use buttersauce_events::{ButtersauceEvent, BusTopic, HudSlot, UiDirective};
+use buttersauce_events::{BusTopic, ButtersauceEvent, HudSlot, UiDirective};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -226,6 +226,39 @@ fn normalize_geo_query(raw: &str) -> String {
         || cand == "printers"
     {
         "copyshop".to_string()
+    } else if cand.contains("bakery")
+        || cand.contains("bakeries")
+        || cand.contains("panificio")
+        || cand.contains("forno")
+    {
+        "bakery".to_string()
+    } else if cand.contains("library") || cand.contains("libraries") || cand.contains("biblioteca")
+    {
+        "library".to_string()
+    } else if cand.contains("dentist") || cand.contains("dentista") {
+        "dentist".to_string()
+    } else if cand.contains("florist") || cand.contains("fioraio") || cand.contains("fiorista") {
+        "florist".to_string()
+    } else if cand.contains("laundry")
+        || cand.contains("laundromat")
+        || cand.contains("lavanderia")
+        || cand.contains("dry cleaner")
+    {
+        "laundry".to_string()
+    } else if cand.contains("bookstore")
+        || cand.contains("bookshop")
+        || cand.contains("book store")
+        || cand.contains("libreria")
+    {
+        "bookstore".to_string()
+    } else if cand.contains("museum") || cand.contains("museo") {
+        "museum".to_string()
+    } else if cand.contains("hardware") || cand.contains("ferramenta") {
+        "hardware".to_string()
+    } else if cand.contains("veterinar") {
+        "veterinary".to_string()
+    } else if cand.contains("tailor") || cand.contains("sartoria") || cand.contains("sarto") {
+        "tailor".to_string()
     } else if stripped.is_empty() {
         trimmed.to_string()
     } else {
@@ -247,6 +280,16 @@ fn osm_category_tag(normalized_query: &str) -> Option<(&'static str, &'static st
         "parking" => Some(("amenity", "parking")),
         "hotel" => Some(("tourism", "hotel")),
         "copyshop" => Some(("shop", "copyshop")),
+        "bakery" => Some(("shop", "bakery")),
+        "library" => Some(("amenity", "library")),
+        "dentist" => Some(("amenity", "dentist")),
+        "florist" => Some(("shop", "florist")),
+        "laundry" => Some(("shop", "laundry")),
+        "bookstore" => Some(("shop", "books")),
+        "museum" => Some(("tourism", "museum")),
+        "hardware" => Some(("shop", "hardware")),
+        "veterinary" => Some(("amenity", "veterinary")),
+        "tailor" => Some(("shop", "tailor")),
         _ => None,
     }
 }
@@ -265,6 +308,16 @@ fn osm_overpass_filter(normalized_query: &str) -> Option<&'static str> {
         "parking" => Some(r#"[amenity="parking"]"#),
         "hotel" => Some(r#"[tourism~"^(hotel|guest_house|motel)$"]"#),
         "copyshop" => Some(r#"[shop~"^(copyshop|printer)$"]"#),
+        "bakery" => Some(r#"[shop="bakery"]"#),
+        "library" => Some(r#"[amenity="library"]"#),
+        "dentist" => Some(r#"[amenity="dentist"]"#),
+        "florist" => Some(r#"[shop="florist"]"#),
+        "laundry" => Some(r#"[shop~"^(laundry|dry_cleaning)$"]"#),
+        "bookstore" => Some(r#"[shop="books"]"#),
+        "museum" => Some(r#"[tourism="museum"]"#),
+        "hardware" => Some(r#"[shop~"^(hardware|doityourself)$"]"#),
+        "veterinary" => Some(r#"[amenity="veterinary"]"#),
+        "tailor" => Some(r#"[shop="tailor"]"#),
         _ => None,
     }
 }
@@ -306,17 +359,19 @@ fn parse_overpass_stops(
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
         };
-        let name = tag_str("name")
-            .or_else(|| tag_str("brand"))
-            .or_else(|| tag_str("operator"))
-            .unwrap_or_else(|| {
-                let street = tag_str("addr:street").unwrap_or_default();
-                if street.is_empty() {
-                    fallback_label.to_string()
-                } else {
-                    format!("{fallback_label} ({street})")
-                }
-            });
+        let street = tag_str("addr:street");
+        let city = tag_str("addr:city");
+        let Some(name) = named_poi_label(
+            tag_str("name")
+                .or_else(|| tag_str("brand"))
+                .or_else(|| tag_str("operator"))
+                .as_deref(),
+            street.as_deref(),
+            city.as_deref(),
+            fallback_label,
+        ) else {
+            continue;
+        };
         let mut addr_parts = Vec::new();
         for key in [
             "addr:street",
@@ -347,11 +402,91 @@ fn parse_overpass_stops(
     merge_and_rank_stops(vec![stops], max_km, 8)
 }
 
+fn is_business_osm_key(key: &str) -> bool {
+    matches!(
+        key.trim().to_ascii_lowercase().as_str(),
+        "amenity"
+            | "shop"
+            | "tourism"
+            | "craft"
+            | "office"
+            | "leisure"
+            | "healthcare"
+            | "emergency"
+            | "club"
+    )
+}
+
+fn is_geographic_osm_key(key: &str) -> bool {
+    matches!(
+        key.trim().to_ascii_lowercase().as_str(),
+        "highway"
+            | "waterway"
+            | "natural"
+            | "place"
+            | "boundary"
+            | "landuse"
+            | "railway"
+            | "power"
+            | "geological"
+    )
+}
+
+fn is_street_label(name: &str) -> bool {
+    let low = name.trim().to_ascii_lowercase();
+    [
+        "via ",
+        "viale ",
+        "corso ",
+        "piazza ",
+        "piazzale ",
+        "largo ",
+        "vicolo ",
+        "contrada ",
+        "strada ",
+        "rua ",
+        "avenida ",
+        "calle ",
+        "street ",
+        "road ",
+    ]
+    .iter()
+    .any(|prefix| low.starts_with(prefix))
+}
+
+fn named_poi_label(
+    name: Option<&str>,
+    street: Option<&str>,
+    city: Option<&str>,
+    fallback: &str,
+) -> Option<String> {
+    let name = name.map(str::trim).filter(|s| s.len() >= 2)?;
+    let low = name.to_ascii_lowercase();
+    if is_street_label(&low) {
+        return None;
+    }
+    if street.is_some_and(|s| low == s.trim().to_ascii_lowercase()) {
+        return None;
+    }
+    if city.is_some_and(|c| low == c.trim().to_ascii_lowercase()) {
+        return None;
+    }
+    let fallback_low = fallback.trim().to_ascii_lowercase();
+    if !fallback_low.is_empty() && (low == fallback_low || low == fallback_low.replace('_', " ")) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
 fn merge_and_rank_stops(lists: Vec<Vec<GeoStop>>, max_km: f64, limit: usize) -> Vec<GeoStop> {
     let mut all: Vec<GeoStop> = lists
         .into_iter()
         .flatten()
-        .filter(|s| s.distance_km.is_finite() && s.distance_km <= max_km)
+        .filter(|s| {
+            s.distance_km.is_finite()
+                && s.distance_km <= max_km
+                && named_poi_label(Some(&s.name), None, None, &s.category).is_some()
+        })
         .collect();
     all.sort_by(|a, b| a.distance_km.total_cmp(&b.distance_km));
     let mut deduped: Vec<GeoStop> = Vec::new();
@@ -507,9 +642,31 @@ fn parse_photon_stops(
             }
         }
         let address = addr_parts.join(", ");
-        let name = str_prop("name")
-            .or_else(|| str_prop("street"))
-            .unwrap_or_else(|| q.to_string());
+        let feature_type = str_prop("type").unwrap_or_default().to_ascii_lowercase();
+        if matches!(
+            feature_type.as_str(),
+            "street" | "locality" | "district" | "city" | "county" | "state"
+        ) {
+            continue;
+        }
+        let osm_key = str_prop("osm_key").unwrap_or_default();
+        if is_geographic_osm_key(&osm_key) || osm_key.eq_ignore_ascii_case("highway") {
+            continue;
+        }
+        if !osm_key.is_empty() && !is_business_osm_key(&osm_key) {
+            continue;
+        }
+        if feature_type == "house" && !osm_key.is_empty() && !is_business_osm_key(&osm_key) {
+            continue;
+        }
+        let Some(name) = named_poi_label(
+            str_prop("name").as_deref(),
+            str_prop("street").as_deref(),
+            str_prop("city").as_deref(),
+            q,
+        ) else {
+            continue;
+        };
         let category = str_prop("osm_value")
             .or_else(|| str_prop("osm_key"))
             .unwrap_or_else(|| "place".to_string());
@@ -587,20 +744,28 @@ fn parse_nominatim_stops(
             continue;
         }
         let address = item["display_name"].as_str().unwrap_or("").to_string();
-        let name = item["name"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| {
-                address
-                    .split(',')
-                    .next()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(fallback_q)
-                    .to_string()
-            });
+        let class = item["class"].as_str().unwrap_or("");
+        if class == "highway"
+            || item["type"].as_str() == Some("street")
+            || is_geographic_osm_key(class)
+        {
+            continue;
+        }
+        if !class.is_empty() && !is_business_osm_key(class) {
+            continue;
+        }
+        let street = item
+            .pointer("/address/road")
+            .and_then(|v| v.as_str())
+            .or_else(|| item.pointer("/address/street").and_then(|v| v.as_str()));
+        let city = item
+            .pointer("/address/city")
+            .and_then(|v| v.as_str())
+            .or_else(|| item.pointer("/address/town").and_then(|v| v.as_str()))
+            .or_else(|| item.pointer("/address/village").and_then(|v| v.as_str()));
+        let Some(name) = named_poi_label(item["name"].as_str(), street, city, fallback_q) else {
+            continue;
+        };
         let category = item["type"]
             .as_str()
             .or_else(|| item["category"].as_str())
@@ -768,7 +933,14 @@ pub async fn resolve_place(query: &str, origin_lat: f64, origin_lon: f64) -> Geo
                         if let Some(arr) = v.get("places").and_then(|x| x.as_array()) {
                             let mut stops = Vec::new();
                             for p in arr {
-                                let name = p["displayName"]["text"].as_str().unwrap_or(query).to_string();
+                                let Some(name) = named_poi_label(
+                                    p["displayName"]["text"].as_str(),
+                                    None,
+                                    None,
+                                    query,
+                                ) else {
+                                    continue;
+                                };
                                 let lat = p["location"]["latitude"].as_f64().unwrap_or(0.0);
                                 let lon = p["location"]["longitude"].as_f64().unwrap_or(0.0);
                                 if lat == 0.0 && lon == 0.0 {
@@ -1031,7 +1203,6 @@ pub async fn run_geo_finder(bb: Arc<Blackboard>, loc: SharedLocation) {
         let origin = {
             let guard = loc.read().await;
             location::fresh_origin_from_fix(guard.as_ref(), location::fresh_secs())
-                .or_else(|| location::origin_from_fix(guard.as_ref(), location::fresh_secs()))
         };
         let Some(origin) = origin else {
             bb.emit(ButtersauceEvent::publish_topic(
@@ -1072,9 +1243,10 @@ mod tests {
 
     #[tokio::test]
     async fn geo_find_returns_error_without_a_fresh_fix() {
-        let bb = Arc::new(Blackboard::new(
-            std::env::temp_dir().join(format!("buttersauce-geo-test-{}.sock", uuid::Uuid::new_v4())),
-        ));
+        let bb = Arc::new(Blackboard::new(std::env::temp_dir().join(format!(
+            "buttersauce-geo-test-{}.sock",
+            uuid::Uuid::new_v4()
+        ))));
         let mut events = bb.subscribe();
         let worker = tokio::spawn(run_geo_finder(Arc::clone(&bb), location::shared_empty()));
         tokio::task::yield_now().await;
@@ -1087,7 +1259,9 @@ mod tests {
 
         let result = tokio::time::timeout(Duration::from_secs(1), async {
             loop {
-                if let ButtersauceEvent::Publish { kind, payload, .. } = events.recv().await.unwrap() {
+                if let ButtersauceEvent::Publish { kind, payload, .. } =
+                    events.recv().await.unwrap()
+                {
                     if BusTopic::parse(&kind) == Some(BusTopic::GeoFinderResult) {
                         break payload;
                     }
@@ -1135,17 +1309,17 @@ mod tests {
                 {
                     "type": "Feature",
                     "geometry": { "type": "Point", "coordinates": [14.7900, 41.1350] },
-                    "properties": { "name": "Farther Cafe", "street": "Corso Garibaldi", "city": "Benevento", "osm_value": "cafe" }
+                    "properties": { "name": "Farther Cafe", "street": "Corso Garibaldi", "city": "Benevento", "osm_key": "amenity", "osm_value": "cafe" }
                 },
                 {
                     "type": "Feature",
                     "geometry": { "type": "Point", "coordinates": [-78.0215, 20.8124] },
-                    "properties": { "name": "Cuba Cafe", "city": "Santa Cruz", "osm_value": "cafe" }
+                    "properties": { "name": "Cuba Cafe", "city": "Santa Cruz", "osm_key": "amenity", "osm_value": "cafe" }
                 },
                 {
                     "type": "Feature",
                     "geometry": { "type": "Point", "coordinates": [14.7750, 41.0840] },
-                    "properties": { "name": "Closer Bar", "street": "Via Roma", "city": "Benevento", "osm_value": "bar" }
+                    "properties": { "name": "Closer Bar", "street": "Via Roma", "city": "Benevento", "osm_key": "amenity", "osm_value": "bar" }
                 }
             ]
         });
@@ -1154,6 +1328,60 @@ mod tests {
         assert_eq!(stops[0].name, "Closer Bar");
         assert_eq!(stops[1].name, "Farther Cafe");
         assert!(stops[0].distance_km < stops[1].distance_km);
+    }
+
+    #[test]
+    fn parse_photon_stops_drops_unnamed_street_labels() {
+        let sample = json!({
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7750, 41.0840] },
+                    "properties": { "street": "Corso Garibaldi", "city": "San Marco dei Cavoti", "osm_value": "copyshop", "type": "street" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7760, 41.0850] },
+                    "properties": { "name": "Via Papa Giovanni XXIII", "street": "Via Papa Giovanni XXIII", "city": "San Marco dei Cavoti", "osm_value": "copyshop" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7770, 41.0860] },
+                    "properties": { "name": "Tipografia Centrale", "street": "Via Roma", "city": "Benevento", "osm_key": "shop", "osm_value": "copyshop", "type": "house" }
+                }
+            ]
+        });
+        let stops = parse_photon_stops(&sample, "copyshop", 41.081911, 14.772768, 30.0);
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].name, "Tipografia Centrale");
+    }
+
+    #[test]
+    fn parse_photon_stops_drops_creeks_and_keeps_named_shops() {
+        let sample = json!({
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7750, 41.0840] },
+                    "properties": { "name": "Laundry Cove", "osm_key": "natural", "osm_value": "bay", "type": "other" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7760, 41.0850] },
+                    "properties": { "name": "Laundry Creek", "osm_key": "waterway", "osm_value": "stream", "type": "other" }
+                },
+                {
+                    "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [14.7770, 41.0860] },
+                    "properties": { "name": "Lavanderia Centrale", "street": "Via Roma", "city": "Benevento", "osm_key": "shop", "osm_value": "laundry", "type": "house" }
+                }
+            ]
+        });
+        let stops = parse_photon_stops(&sample, "laundry", 41.081911, 14.772768, 30.0);
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].name, "Lavanderia Centrale");
     }
 
     #[test]
@@ -1186,6 +1414,11 @@ mod tests {
         assert_eq!(osm_category_tag("fuel"), Some(("amenity", "fuel")));
         assert_eq!(osm_category_tag("pharmacy"), Some(("amenity", "pharmacy")));
         assert_eq!(osm_category_tag("dhl"), None);
+        assert_eq!(normalize_geo_query("find the nearest bakery"), "bakery");
+        assert_eq!(normalize_geo_query("hardware store"), "hardware");
+        assert_eq!(normalize_geo_query("veterinary clinic"), "veterinary");
+        assert_eq!(osm_category_tag("florist"), Some(("shop", "florist")));
+        assert_eq!(osm_overpass_filter("museum"), Some(r#"[tourism="museum"]"#));
     }
 
     #[test]

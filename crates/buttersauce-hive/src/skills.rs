@@ -490,7 +490,10 @@ pub fn parse_sandboxed_skill_md(raw: &str) -> Result<ParsedSkillMd, String> {
     let rest = trimmed
         .strip_prefix("---")
         .ok_or_else(|| "SKILL.md must begin with YAML frontmatter ('---')".to_string())?;
-    let rest = rest.strip_prefix('\n').or_else(|| rest.strip_prefix("\r\n")).unwrap_or(rest);
+    let rest = rest
+        .strip_prefix('\n')
+        .or_else(|| rest.strip_prefix("\r\n"))
+        .unwrap_or(rest);
     let end_idx = rest
         .find("\n---")
         .ok_or_else(|| "SKILL.md frontmatter missing closing '---'".to_string())?;
@@ -546,7 +549,10 @@ pub fn parse_sandboxed_skill_md(raw: &str) -> Result<ParsedSkillMd, String> {
                 let val = v.trim();
                 match key {
                     "network" => {
-                        let net = val.trim_matches('"').trim_matches('\'').to_ascii_lowercase();
+                        let net = val
+                            .trim_matches('"')
+                            .trim_matches('\'')
+                            .to_ascii_lowercase();
                         network = Some(net);
                     }
                     "timeout_secs" => {
@@ -637,8 +643,10 @@ mod tests {
 
     #[test]
     fn seed_and_match_skills_roundtrip() {
-        let tmp =
-            std::env::temp_dir().join(format!("buttersauce_skills_test_{}.sqlite", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!(
+            "buttersauce_skills_test_{}.sqlite",
+            uuid::Uuid::new_v4()
+        ));
         let Ok(store) = MemoryStore::open(tmp.clone(), "") else {
             panic!("failed to open temp MemoryStore for skills test");
         };
@@ -812,7 +820,8 @@ mod tests {
     #[tokio::test]
     async fn sandboxed_skill_md_enforces_mandatory_bwrap_manifest() {
         // 1. Missing permissions block fails closed
-        let no_perms = "---\nname: raw-skill\ndescription: Missing permissions header\n---\nRun ls.\n";
+        let no_perms =
+            "---\nname: raw-skill\ndescription: Missing permissions header\n---\nRun ls.\n";
         assert!(super::parse_sandboxed_skill_md(no_perms).is_err());
 
         // 2. Outbound network=all fails closed

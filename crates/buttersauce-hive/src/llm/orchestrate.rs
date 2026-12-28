@@ -212,7 +212,7 @@ impl ProviderPool {
 
         for fb in [
             "groq/openai/gpt-oss-120b",
-            "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
             "gemini/gemini-3-flash-preview",
             "ollama/llama3.2:latest",
         ] {

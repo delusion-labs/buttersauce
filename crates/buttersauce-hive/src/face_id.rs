@@ -100,7 +100,8 @@ fn data_dir() -> PathBuf {
             return PathBuf::from(t);
         }
     }
-    if let Ok(r) = std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO")) {
+    if let Ok(r) = std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO"))
+    {
         let t = r.trim();
         if !t.is_empty() {
             return PathBuf::from(t).join("data");
@@ -119,7 +120,9 @@ fn gallery_path() -> PathBuf {
 
 fn model_candidates(file: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    if let Ok(root) = std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO")) {
+    if let Ok(root) =
+        std::env::var("BUTTERSAUCE_ROOT").or_else(|_| std::env::var("BUTTERSAUCE_REPO"))
+    {
         let t = root.trim();
         if !t.is_empty() {
             out.push(PathBuf::from(t).join("models/face").join(file));
@@ -128,7 +131,11 @@ fn model_candidates(file: &str) -> Vec<PathBuf> {
     out.push(PathBuf::from("models/face").join(file));
     out.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../models/face")).join(file));
     if let Ok(home) = std::env::var("HOME") {
-        out.push(PathBuf::from(home).join("buttersauce/models/face").join(file));
+        out.push(
+            PathBuf::from(home)
+                .join("buttersauce/models/face")
+                .join(file),
+        );
     }
     out
 }
@@ -209,7 +216,11 @@ fn engine() -> Result<&'static FaceEngine, String> {
 }
 
 fn l2_normalize(v: &[f32]) -> Vec<f32> {
-    let norm = v.iter().map(|&x| (x as f64) * (x as f64)).sum::<f64>().sqrt();
+    let norm = v
+        .iter()
+        .map(|&x| (x as f64) * (x as f64))
+        .sum::<f64>()
+        .sqrt();
     if norm <= 1e-8 {
         return vec![0.0; v.len()];
     }
@@ -338,10 +349,7 @@ fn detect_faces(engine: &FaceEngine, img: &RgbImage) -> Result<Vec<FaceDet>, Str
             for k in 0..5 {
                 let px = (col as f32 + kps[idx * 10 + k * 2]) * stride as f32;
                 let py = (row as f32 + kps[idx * 10 + k * 2 + 1]) * stride as f32;
-                landmarks[k] = (
-                    (px - lb.pad_x) / lb.scale,
-                    (py - lb.pad_y) / lb.scale,
-                );
+                landmarks[k] = ((px - lb.pad_x) / lb.scale, (py - lb.pad_y) / lb.scale);
             }
             dets.push(FaceDet {
                 x: (cx - bw / 2.0 - lb.pad_x) / lb.scale,
@@ -542,12 +550,15 @@ fn match_gallery(probe: &[f32], gallery: &FaceGallery) -> (Option<String>, f32, 
 fn enroll_embedding(gallery: &mut FaceGallery, name: &str, embedding: &[f32]) {
     let unit = l2_normalize(embedding);
     let now = jiff::Timestamp::now().as_second();
-    let entry = gallery.people.entry(name.to_string()).or_insert(FacePerson {
-        centroid: unit.clone(),
-        samples: Vec::new(),
-        sample_count: 0,
-        updated_at: now,
-    });
+    let entry = gallery
+        .people
+        .entry(name.to_string())
+        .or_insert(FacePerson {
+            centroid: unit.clone(),
+            samples: Vec::new(),
+            sample_count: 0,
+            updated_at: now,
+        });
     entry.samples.push(unit);
     if entry.samples.len() > MAX_SAMPLES {
         entry.samples.remove(0);
@@ -729,7 +740,10 @@ pub fn rewrite_analysis(analysis: &str, scan: &FaceScan) -> String {
             out = out.replace("UNIDENTIFIED PERSON", name);
             out = out.replace("Unidentified Person", name);
             out = out.replace("unidentified person", name);
-            if !out.to_ascii_lowercase().contains(&name.to_ascii_lowercase()) {
+            if !out
+                .to_ascii_lowercase()
+                .contains(&name.to_ascii_lowercase())
+            {
                 out = format!("Identity: {name} (local face match). {out}");
             }
         }
@@ -796,7 +810,11 @@ pub fn attach_scan_to_payload(payload: &mut Value, scan: &FaceScan) {
                 })).collect::<Vec<_>>(),
             }),
         );
-        if let Some(analysis) = obj.get("analysis").and_then(|v| v.as_str()).map(str::to_string) {
+        if let Some(analysis) = obj
+            .get("analysis")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        {
             obj.insert("analysis".into(), json!(rewrite_analysis(&analysis, scan)));
         }
     }
@@ -861,7 +879,9 @@ mod tests {
         if find_model("face_detection_yunet_2023mar.onnx").is_none()
             || find_model("face_recognition_sface_2021dec.onnx").is_none()
         {
-            eprintln!("skipping blank_frame_detects_no_faces_when_models_present: face models absent");
+            eprintln!(
+                "skipping blank_frame_detects_no_faces_when_models_present: face models absent"
+            );
             return;
         }
         let img = RgbImage::from_pixel(320, 240, Rgb([12, 12, 12]));

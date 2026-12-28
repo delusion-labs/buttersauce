@@ -145,7 +145,11 @@ fn spec_for_case(case: &ReplayCase) -> (CheckSpec, WorkerInput) {
 
     let spec = match case.verifier.as_str() {
         "arithmetic" => CheckSpec::Arithmetic {
-            expression: case.expected_expression.as_deref().unwrap_or("").to_string(),
+            expression: case
+                .expected_expression
+                .as_deref()
+                .unwrap_or("")
+                .to_string(),
             expected: case.expected_number.unwrap_or(0.0),
             required_keys: case.expected_schema.clone(),
         },

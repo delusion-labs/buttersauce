@@ -122,7 +122,8 @@ pub async fn verify_in_worktree_with_diff(
     .await
     .map_err(|e| e.to_string())??;
 
-    let chk = buttersauce_sandbox::run_async_in("cargo", &["check", "--quiet"], Some(&wt_dir)).await;
+    let chk =
+        buttersauce_sandbox::run_async_in("cargo", &["check", "--quiet"], Some(&wt_dir)).await;
 
     let repo_p = repo_path.to_path_buf();
     let wt_dir_rm = wt_dir.clone();
