@@ -95,8 +95,10 @@ async fn packaged_mode_rejects_non_usr_bin_bsv_and_mode_mismatch() {
     )
     .await;
     assert!(
-        mismatch.is_err(),
-        "run_async_in_env must reject child BSV_SYSTEM=1 override when parent is not in packaged mode"
+        mismatch
+            .as_ref()
+            .is_err_and(|e| e.contains("must not change `bsv` packaged mode")),
+        "run_async_in_env must reject child BSV_SYSTEM=1 override with mode-mismatch error, got {mismatch:?}"
     );
 
     // spawn_bwrap_async must refuse `bsv` so prompt/env safeguards are never bypassed.
@@ -107,8 +109,10 @@ async fn packaged_mode_rejects_non_usr_bin_bsv_and_mode_mismatch() {
     )
     .await;
     assert!(
-        bwrap_bsv.is_err(),
-        "spawn_bwrap_async must reject bsv to prevent bypassing setsid + env-scrub safeguards"
+        bwrap_bsv
+            .as_ref()
+            .is_err_and(|e| e.contains("must not be spawned inside spawn_bwrap_async")),
+        "spawn_bwrap_async must reject bsv with explicit bsv-rejection message, got {bwrap_bsv:?}"
     );
 }
 

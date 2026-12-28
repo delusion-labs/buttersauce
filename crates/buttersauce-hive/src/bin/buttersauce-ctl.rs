@@ -1414,18 +1414,25 @@ fn resolve_doctor_root() -> PathBuf {
             return cwd;
         }
     }
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        let xdg_install = PathBuf::from(xdg).join("buttersauce");
+        if xdg_install.is_dir() {
+            return xdg_install;
+        }
+    }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         let user_install = home.join(".local/share/buttersauce");
         if user_install.is_dir() {
             return user_install;
         }
-        let opt_install = PathBuf::from("/opt/buttersauce");
-        if opt_install.is_dir() {
-            return opt_install;
-        }
-        return home.join("buttersauce");
     }
-    PathBuf::from(".")
+    let opt_install = PathBuf::from("/opt/buttersauce");
+    if opt_install.is_dir() {
+        return opt_install;
+    }
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("buttersauce"))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn evaluate_doctor_ok(checks: &[DoctorCheck]) -> bool {
@@ -2148,7 +2155,7 @@ fn sha256_file_hex(path: &std::path::Path) -> Option<String> {
 
 fn find_onnxruntime_dylib() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("ORT_DYLIB_PATH") {
-        let pb = PathBuf::from(p.trim());
+        let pb = PathBuf::from(&p);
         if pb.is_file() {
             return Some(pb);
         }
@@ -2158,7 +2165,6 @@ fn find_onnxruntime_dylib() -> Option<PathBuf> {
         "/usr/lib/x86_64-linux-gnu/libonnxruntime.so",
         "/usr/lib/libonnxruntime.so",
         "/usr/local/lib/libonnxruntime.so",
-        "/opt/buttersauce/lib/libonnxruntime.so",
     ] {
         let pb = PathBuf::from(cand);
         if pb.is_file() {
@@ -2182,9 +2188,9 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             let local_models = root.join("models");
-            if local_models.is_dir() {
+            if local_models.join("silero_vad.onnx").is_file() {
                 local_models
-            } else if std::path::Path::new("/opt/buttersauce/models").is_dir() {
+            } else if std::path::Path::new("/opt/buttersauce/models/silero_vad.onnx").is_file() {
                 PathBuf::from("/opt/buttersauce/models")
             } else {
                 local_models

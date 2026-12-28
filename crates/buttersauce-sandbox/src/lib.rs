@@ -59,7 +59,7 @@ fn is_bsv_packaged_mode_with_overrides(envs: &[(&str, &str)]) -> bool {
     if bsv_system.as_deref() == Some("1") {
         return true;
     }
-    let has_bsv_home = envs.iter().any(|(k, v)| *k == "BSV_HOME" && !v.is_empty())
+    let has_bsv_home = envs.iter().any(|(k, _)| *k == "BSV_HOME")
         || std::env::var_os("BSV_HOME").is_some();
     !has_bsv_home && Path::new("/usr/bin/buttersauce-vaultd").is_file()
 }

@@ -63,7 +63,8 @@ fi
 cat >"$STAGE/bin/buttersauce-voice-activate" <<'ACTEOF'
 #!/usr/bin/env bash
 set -euo pipefail
-SRC_DIR="${BUTTERSAUCE_VOICE_SRC:-/opt/buttersauce}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="${BUTTERSAUCE_VOICE_SRC:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 TARGET="${BUTTERSAUCE_INSTALL_DIR:-$HOME/.local/share/buttersauce}"
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 
@@ -123,9 +124,9 @@ SUMS_TMP="$WORK_TMP/VOICE_SHA256SUMS.txt"
 (
   cd "$WORK_TMP"
   if [[ -n "$DEB_TMP" ]]; then
-    sha256sum "$(basename "$DEB_TMP")" "$(basename "$TARBALL_TMP")" > "$SUMS_TMP"
+    sha256sum "$(basename "$DEB_TMP")" "$(basename "$TARBALL_TMP")" > VOICE_SHA256SUMS.txt
   else
-    sha256sum "$(basename "$TARBALL_TMP")" > "$SUMS_TMP"
+    sha256sum "$(basename "$TARBALL_TMP")" > VOICE_SHA256SUMS.txt
   fi
 )
 
