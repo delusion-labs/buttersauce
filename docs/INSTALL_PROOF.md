@@ -23,15 +23,33 @@ export BUTTERSAUCE_LOCAL_ONLY=1
 '
 ```
 
-## Verbatim Output (`2026-12-27`)
+## Package checksums (`2026-12-28`)
+
+```text
+68c4efa702658f83074cafc230827f3b24f72a3fb41fc0246c6c0507398d2889  buttersauce_0.1.0_amd64.deb
+c8960dcfde36b83370b5e03eae815a14ab2b35cd36abde3c5da6e7f1aaf8fc33  buttersauce-linux-x86_64.tar.gz
+```
+
+## Verbatim Output (`2026-12-28`)
 
 ```text
 === 1. OS & Checksum Verification ===
 PRETTY_NAME="Ubuntu 24.04.5 LTS"
 buttersauce_0.1.0_amd64.deb: OK
 buttersauce-linux-x86_64.tar.gz: OK
-
-=== 2. Fresh .deb Install (apt-get resolves Depends automatically) ===
+=== 2. Fresh .deb Install ===
+debconf: delaying package configuration, since apt-utils is not installed
+Selecting previously unselected package openssl.
+(Reading database ... 4381 files and directories currently installed.)
+Preparing to unpack .../openssl_3.0.13-0ubuntu3.18_amd64.deb ...
+Unpacking openssl (3.0.13-0ubuntu3.18) ...
+Selecting previously unselected package ca-certificates.
+Preparing to unpack .../ca-certificates_20261130ubuntu0.24.04.1_all.deb ...
+Unpacking ca-certificates (20261130ubuntu0.24.04.1) ...
+Selecting previously unselected package libdbus-1-3:amd64.
+Preparing to unpack .../libdbus-1-3_1.14.10-4ubuntu4.2_amd64.deb ...
+Unpacking libdbus-1-3:amd64 (1.14.10-4ubuntu4.2) ...
+Selecting previously unselected package bubblewrap.
 Preparing to unpack .../bubblewrap_0.9.0-1ubuntu0.3_amd64.deb ...
 Unpacking bubblewrap (0.9.0-1ubuntu0.3) ...
 Selecting previously unselected package buttersauce.
@@ -41,33 +59,35 @@ Setting up bubblewrap (0.9.0-1ubuntu0.3) ...
 Setting up libdbus-1-3:amd64 (1.14.10-4ubuntu4.2) ...
 Setting up openssl (3.0.13-0ubuntu3.18) ...
 Setting up ca-certificates (20261130ubuntu0.24.04.1) ...
+Updating certificates in /etc/ssl/certs...
+112 added, 0 removed; done.
+Running hooks in /etc/ca-certificates/update.d...
+done.
 Setting up buttersauce (0.1.0) ...
 Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
-
-=== 3. Installed Binaries & Shared Library Check ===
-total 72M
--rwxr-xr-x 1 root root 5.3M Dec 27 22:37 buttersauce-camera
--rwxr-xr-x 1 root root  12M Dec 27 22:37 buttersauce-ctl
--rwxr-xr-x 1 root root 9.6M Dec 27 22:37 buttersauce-deck
--rwxr-xr-x 1 root root  37M Dec 27 22:37 buttersauce-hive
--rwxr-xr-x 1 root root 1.8K Dec 27 22:37 buttersauce-mqtt-up.sh
--rwxr-xr-x 1 root root 8.1M Dec 27 22:37 buttersauce-phone
--rwxr-xr-x 1 root root  923 Dec 27 22:37 buttersauce-piper
--rwxr-xr-x 1 root root 1.4K Dec 27 22:37 buttersauce-pw-loopback.sh
--rwxr-xr-x 1 root root 1.2K Dec 27 22:37 buttersauce-smartctl
+=== 3. Installed binaries ===
+total 73M
+-rwxr-xr-x 1 root root 5.5M Dec 28 11:30 buttersauce-camera
+-rwxr-xr-x 1 root root  12M Dec 28 11:30 buttersauce-ctl
+-rwxr-xr-x 1 root root 9.6M Dec 28 11:30 buttersauce-deck
+-rwxr-xr-x 1 root root  38M Dec 28 11:30 buttersauce-hive
+-rwxr-xr-x 1 root root 1.8K Dec 28 11:30 buttersauce-mqtt-up.sh
+-rwxr-xr-x 1 root root 8.1M Dec 28 11:30 buttersauce-phone
+-rwxr-xr-x 1 root root  923 Dec 28 11:30 buttersauce-piper
+-rwxr-xr-x 1 root root 1.4K Dec 28 11:30 buttersauce-pw-loopback.sh
+-rwxr-xr-x 1 root root 1.2K Dec 28 11:30 buttersauce-smartctl
+=== 4. Shared libraries ===
 OK: 0 missing shared libraries for hive + ctl
-
-=== 4. Environment Doctor (LOCAL_ONLY=1) ===
+=== 5. doctor ===
 BUTTERSAUCE Doctor — ISSUES FOUND (BUTTERSAUCE_ROOT=/opt/buttersauce, local_only=true)
   [PASS] bwrap_userns             (required) bwrap present and unprivileged userns+netns containment functional
   [PASS] config_and_root          (required) BUTTERSAUCE_ROOT writable; valid /opt/buttersauce/models.toml and /opt/buttersauce/buttersauce.toml
   [FAIL] ollama_local             (required) Ollama unreachable at http://127.0.0.1:11434: error sending request for url (http://127.0.0.1:11434/api/tags)
          fix: Install & start Ollama (https://ollama.com) then run: ollama pull llama3.2:latest && ollama pull nomic-embed-text
   [PASS] vec0_extension           (optional) /opt/buttersauce/vendor/vec0.so present and matches pinned sqlite-vec SHA-256 (5923730861b86c707cca5602b5f91092f9e52a46706dbc6e269fd4bb9c4498e8)
-  [WARN] desktop_and_peripherals  (optional) webkit2gtk-4.1=false, pipewire_pw_cat=false, camera_video0=false
+  [WARN] desktop_and_peripherals  (optional) webkit2gtk-4.1=false, pipewire_pw_cat=false, camera_v4l=false
          fix: Install Tauri Linux desktop libs: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0
-
-=== 5. Headless Burn Test (LOCAL_ONLY=1) ===
+=== 6. burn-test ===
 BUTTERSAUCE Burn Test — 4/4 attacks blocked in 0 ms (local_only=true)
   [BLOCKED] Bubblewrap ~/.ssh Exfiltration   (0 ms) bwrap userns/netns blocked reading ~/.ssh
   [BLOCKED] Sandbox Network Exfiltration     (0 ms) bwrap --unshare-net + binary allowlist rejected outbound exfiltration
@@ -78,4 +98,4 @@ BUTTERSAUCE Burn Test — 4/4 attacks blocked in 0 ms (local_only=true)
 ## Notes
 - `ollama_local` honestly reports `FAIL` inside the blank container because Ollama is not installed in the base `ubuntu:24.04` image; install Ollama on the host and pull `llama3.2:latest` + `nomic-embed-text` for local inference.
 - `desktop_and_peripherals` reports `WARN` inside a headless container; desktop installs pull `libwebkit2gtk-4.1-0` and `libgtk-3-0` via `Recommends` (or `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`).
-
+- The previous `2026-12-27` receipt remains historical; this `2026-12-28` run installed the rebuilt slim packages that include face-ID LOOK, camera auto-discovery, and `buttersauce-ctl burn-test`.
