@@ -41,13 +41,15 @@ buttersauce-blackboard    buttersauce-sandbox       buttersauce-omniscience
 | Grounded web/Wikipedia research | `crates/buttersauce-hive/src/engine/research.rs` |
 | Nearby / map-origin geo lookup and named POIs | `crates/buttersauce-hive/src/geo.rs` & `crates/buttersauce-hive/src/location.rs` |
 | MCP probe + dual-era tool calls (`2026-07-28` then legacy `initialize`) | `crates/buttersauce-hive/src/settings_api.rs` & `crates/buttersauce-hive/src/mcp/client.rs` |
+| `SKILL.md` import manifest (`network: none\|loopback`) | `crates/buttersauce-hive/src/skills.rs` & `crates/buttersauce-hive/src/ide_api.rs` |
+| Host `bwrap` version floor (`>= 0.12.0`) | `crates/buttersauce-hive/src/bin/buttersauce-ctl.rs` (`doctor` `bwrap_version`) |
 | Voice ASR / CUDA `ECAPA-TDNN` / TTS | `crates/buttersauce-audio/src/` (`speaker.rs`, `asr.rs`, `autonomy_gate.rs`) |
 | Desktop UI & Assistant stream | `deck/src/panes/AssistantView.tsx` & `deck/src/panes/WorkspaceShell.tsx` |
 | Tauri IPC commands & ACL capabilities | `deck/src-tauri/src/lib.rs` & `deck/src-tauri/capabilities/default.json` |
 
 ## Non-Negotiable Invariants (Enforced by `scripts/verify-truth.sh`)
 
-1. **Zero `Command::new` outside `crates/buttersauce-sandbox`** — every production subprocess goes through the allowlist and `bwrap` boundary.
+1. **Zero `Command::new` outside `crates/buttersauce-sandbox`** — every production subprocess goes through the allowlist and `bwrap` boundary. Challenge `#7` expects host `bubblewrap >= 0.12.0`.
 2. **Zero `#[allow(dead_code)]`** in `crates/` or `deck/src-tauri/src/`.
 3. **Fail-closed `BUTTERSAUCE_LOCAL_ONLY=1`** — cloud discovery, remote MCP probes, external map tiles, and web search return `403` when local-only is active.
 4. **Canonicalized workspace boundaries** — `../` path escapes return `400` without leaking host paths.
