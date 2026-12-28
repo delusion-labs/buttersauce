@@ -62,9 +62,11 @@ if [[ "$INCLUDE_VOICE" == "1" ]]; then
   install -m 755 "$ROOT/target/release/buttersauce-audio" "$STAGE/bin/buttersauce-audio"
   install -m 644 "$ROOT/models/silero_vad.onnx" "$STAGE/models/silero_vad.onnx"
   install -m 644 "$ROOT/models/speaker_ecapa.onnx" "$STAGE/models/speaker_ecapa.onnx"
-  if [[ -f "$ROOT/models/aasist.onnx" ]]; then
-    install -m 644 "$ROOT/models/aasist.onnx" "$STAGE/models/aasist.onnx"
+  if [[ ! -f "$ROOT/models/aasist.onnx" ]]; then
+    printf 'ERROR: missing required anti-spoof model %s/models/aasist.onnx (run ./scripts/fetch-voice-models.sh)\n' "$ROOT" >&2
+    exit 1
   fi
+  install -m 644 "$ROOT/models/aasist.onnx" "$STAGE/models/aasist.onnx"
   install -m 644 "$ROOT"/models/piper/*.onnx "$STAGE/models/piper/"
   install -m 644 "$ROOT"/models/piper/*.onnx.json "$STAGE/models/piper/"
   if ls "$ROOT"/models/whisper/*.bin >/dev/null 2>&1; then
@@ -115,7 +117,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: amd64
-Depends: bubblewrap, libdbus-1-3, ca-certificates
+Depends: bubblewrap, util-linux, libdbus-1-3, ca-certificates
 Recommends: libwebkit2gtk-4.1-0, libgtk-3-0
 Maintainer: BUTTERSAUCE Project <noreply@example.invalid>
 Description: Local-first Linux desktop agent with sandboxed tools

@@ -378,8 +378,19 @@ pub async fn probe_bsv_broker() -> Value {
             });
         }
     };
-    match buttersauce_sandbox::run_async("bsv", &["status", "--json"]).await {
-        Ok(out) if out.success => match parse_bsv_status_json(&out.stdout) {
+    let probe_fut = buttersauce_sandbox::run_async("bsv", &["status", "--json"]);
+    match tokio::time::timeout(std::time::Duration::from_secs(10), probe_fut).await {
+        Err(_) => json!({
+            "ok": false,
+            "installed": true,
+            "packaged_mode": packaged,
+            "pinned_vault_commit": PINNED_BSV_COMMIT,
+            "pinned_commit_runtime_checked": PINNED_BSV_COMMIT_RUNTIME_CHECKED,
+            "binary_path": resolved.display().to_string(),
+            "status": "timeout",
+            "detail": "bsv status --json timed out after 10s (buttersauce-vaultd unresponsive)",
+        }),
+        Ok(Ok(out)) if out.success => match parse_bsv_status_json(&out.stdout) {
             Ok(mut parsed) => {
                 if let Some(obj) = parsed.as_object_mut() {
                     obj.insert("binary_path".into(), json!(resolved.display().to_string()));
@@ -397,7 +408,7 @@ pub async fn probe_bsv_broker() -> Value {
                 "detail": err,
             }),
         },
-        Ok(out) => {
+        Ok(Ok(out)) => {
             let reason = if !out.stderr.trim().is_empty() {
                 out.stderr.trim().to_string()
             } else if !out.stdout.trim().is_empty() {
@@ -416,7 +427,7 @@ pub async fn probe_bsv_broker() -> Value {
                 "detail": reason,
             })
         }
-        Err(err) => json!({
+        Ok(Err(err)) => json!({
             "ok": false,
             "installed": true,
             "packaged_mode": packaged,
@@ -444,8 +455,17 @@ pub async fn run_bsv_drill() -> Value {
         });
     }
     let started = std::time::Instant::now();
-    match buttersauce_sandbox::run_async("bsv", &["drill"]).await {
-        Ok(out) => {
+    let drill_fut = buttersauce_sandbox::run_async("bsv", &["drill"]);
+    match tokio::time::timeout(std::time::Duration::from_secs(45), drill_fut).await {
+        Err(_) => json!({
+            "ok": false,
+            "installed": true,
+            "packaged_mode": packaged,
+            "pinned_vault_commit": PINNED_BSV_COMMIT,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "error": "bsv drill timed out after 45s",
+        }),
+        Ok(Ok(out)) => {
             let elapsed_ms = started.elapsed().as_millis() as u64;
             let stdout_s = out.stdout.trim();
             let stderr_s = out.stderr.trim();
@@ -467,7 +487,7 @@ pub async fn run_bsv_drill() -> Value {
                 "error": if out.success { Value::Null } else { json!(snippet) },
             })
         }
-        Err(err) => json!({
+        Ok(Err(err)) => json!({
             "ok": false,
             "installed": true,
             "packaged_mode": packaged,

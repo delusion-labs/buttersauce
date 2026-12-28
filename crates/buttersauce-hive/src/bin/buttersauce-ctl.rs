@@ -1414,6 +1414,22 @@ fn resolve_doctor_root() -> PathBuf {
             return cwd;
         }
     }
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        let xdg_install = PathBuf::from(xdg).join("buttersauce");
+        if xdg_install.is_dir() {
+            return xdg_install;
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let user_install = home.join(".local/share/buttersauce");
+        if user_install.is_dir() {
+            return user_install;
+        }
+    }
+    let opt_install = PathBuf::from("/opt/buttersauce");
+    if opt_install.is_dir() {
+        return opt_install;
+    }
     std::env::var_os("HOME")
         .map(|h| PathBuf::from(h).join("buttersauce"))
         .unwrap_or_else(|| PathBuf::from("."))
@@ -2137,13 +2153,49 @@ fn sha256_file_hex(path: &std::path::Path) -> Option<String> {
         .map(|s| s.to_ascii_lowercase())
 }
 
+fn find_onnxruntime_dylib() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ORT_DYLIB_PATH") {
+        let pb = PathBuf::from(&p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    for cand in [
+        "/usr/lib/firefox/libonnxruntime.so",
+        "/usr/lib/x86_64-linux-gnu/libonnxruntime.so",
+        "/usr/lib/libonnxruntime.so",
+        "/usr/local/lib/libonnxruntime.so",
+    ] {
+        let pb = PathBuf::from(cand);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let user_lib = home.join(".local/lib/libonnxruntime.so");
+        if user_lib.is_file() {
+            return Some(user_lib);
+        }
+    }
+    None
+}
+
 async fn run_voice_doctor_checks() -> VoiceDoctorReport {
     let root = resolve_doctor_root();
     let models_dir = std::env::var("BUTTERSAUCE_MODELS_DIR")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join("models"));
+        .unwrap_or_else(|| {
+            let local_models = root.join("models");
+            if local_models.join("silero_vad.onnx").is_file() {
+                local_models
+            } else if std::path::Path::new("/opt/buttersauce/models/silero_vad.onnx").is_file() {
+                PathBuf::from("/opt/buttersauce/models")
+            } else {
+                local_models
+            }
+        });
     let mut checks = Vec::new();
 
     // 1. Check buttersauce-audio release binary + CUDA linkage
@@ -2178,6 +2230,24 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
             status: "fail",
             detail: "buttersauce-audio binary not installed (slim Core omits voice daemon)".into(),
             fix_hint: Some("Install `buttersauce-voice` add-on or build: cargo build --release -p buttersauce-audio --features cuda".into()),
+        }),
+    }
+
+    // 1b. Check dynamic ONNX Runtime shared library required by Silero VAD / ECAPA / AASIST
+    match find_onnxruntime_dylib() {
+        Some(ort_path) => checks.push(DoctorCheck {
+            id: "onnxruntime_dylib",
+            required: true,
+            status: "pass",
+            detail: format!("libonnxruntime.so found at {}", ort_path.display()),
+            fix_hint: None,
+        }),
+        None => checks.push(DoctorCheck {
+            id: "onnxruntime_dylib",
+            required: true,
+            status: "fail",
+            detail: "libonnxruntime.so not found (required by Silero VAD, ECAPA-TDNN, and AASIST anti-spoofing)".into(),
+            fix_hint: Some("Install libonnxruntime.so under ~/.local/lib or /usr/local/lib, or set ORT_DYLIB_PATH".into()),
         }),
     }
 
@@ -2244,8 +2314,18 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
         },
     });
 
-    // 4. Check enrolled speaker voiceprints
-    let vp_path = root.join("data/voiceprints.json");
+    // 4. Check enrolled speaker voiceprints (matching audio speaker engine path overrides)
+    let vp_path = std::env::var("BUTTERSAUCE_VOICEPRINTS_PATH")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("BUTTERSAUCE_DATA_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|d| PathBuf::from(d).join("voiceprints.json"))
+        })
+        .unwrap_or_else(|| root.join("data/voiceprints.json"));
     let speaker_count = std::fs::read_to_string(&vp_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())

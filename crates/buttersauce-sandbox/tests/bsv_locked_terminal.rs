@@ -1,13 +1,45 @@
 //! Real-daemon + real-terminal verification for `buttersauce-vault` (`e0cd752`) IDE rules:
-//! 1. Packaged mode (`BSV_SYSTEM=1`) resolves ONLY `/usr/bin/bsv`, never PATH or sibling dev dirs.
-//! 2. With a locked vault, `BSV_PASSPHRASE` set to the vault's real passphrase in the parent
+//! 1. Packaged mode (`BSV_SYSTEM=1`) resolves ONLY `/usr/bin/bsv`, never PATH or sibling dev dirs,
+//!    and `run_async_in_env` rejects child env overrides that conflict with resolved binary mode.
+//! 2. `spawn_bwrap_async` rejects `bsv`, and `spawn_async` enforces `setsid` + env scrubbing.
+//! 3. With a locked vault, `BSV_PASSPHRASE` set to the vault's real passphrase in the parent
 //!    environment, and the parent process attached to a controlling terminal (`/dev/tty`),
-//!    spawning `bsv drill` through `buttersauce-sandbox` must refuse immediately with no prompt
-//!    and no unlock.
+//!    spawning `bsv` through `buttersauce-sandbox` must never prompt, leak passphrases, or unlock.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct EnvGuard {
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<OsString>)>,
+}
+
+impl EnvGuard {
+    fn acquire(keys: &[&'static str]) -> Self {
+        let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = keys
+            .iter()
+            .map(|&k| (k, std::env::var_os(k)))
+            .collect::<Vec<_>>();
+        Self { _lock: lock, saved }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (k, v) in &self.saved {
+            match v {
+                Some(val) => std::env::set_var(k, val),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+}
 
 struct DaemonGuard {
     child: Child,
@@ -35,10 +67,8 @@ fn sibling_vault_bins() -> Option<(PathBuf, PathBuf)> {
 }
 
 #[tokio::test]
-async fn packaged_mode_rejects_non_usr_bin_bsv() {
-    // Save and restore env strictly within this single-threaded test.
-    let prev_sys = std::env::var_os("BSV_SYSTEM");
-    let prev_home = std::env::var_os("BSV_HOME");
+async fn packaged_mode_rejects_non_usr_bin_bsv_and_mode_mismatch() {
+    let _env = EnvGuard::acquire(&["BSV_SYSTEM", "BSV_HOME"]);
     std::env::remove_var("BSV_HOME");
     std::env::set_var("BSV_SYSTEM", "1");
 
@@ -54,14 +84,36 @@ async fn packaged_mode_rejects_non_usr_bin_bsv() {
         );
     }
 
-    match prev_sys {
-        Some(v) => std::env::set_var("BSV_SYSTEM", v),
-        None => std::env::remove_var("BSV_SYSTEM"),
-    }
-    match prev_home {
-        Some(v) => std::env::set_var("BSV_HOME", v),
-        None => std::env::remove_var("BSV_HOME"),
-    }
+    // Switching parent back to unpackaged mode, attempting to force child BSV_SYSTEM=1 via
+    // run_async_in_env must be rejected so binary and vault mode can never disagree.
+    std::env::remove_var("BSV_SYSTEM");
+    let mismatch = buttersauce_sandbox::run_async_in_env(
+        "bsv",
+        &["status", "--json"],
+        None,
+        &[("BSV_SYSTEM", "1")],
+    )
+    .await;
+    assert!(
+        mismatch
+            .as_ref()
+            .is_err_and(|e| e.contains("must not change `bsv` packaged mode")),
+        "run_async_in_env must reject child BSV_SYSTEM=1 override with mode-mismatch error, got {mismatch:?}"
+    );
+
+    // spawn_bwrap_async must refuse `bsv` so prompt/env safeguards are never bypassed.
+    let bwrap_bsv = buttersauce_sandbox::spawn_bwrap_async(
+        "bsv",
+        &["status", "--json"],
+        buttersauce_sandbox::BwrapSpawnSpec::default(),
+    )
+    .await;
+    assert!(
+        bwrap_bsv
+            .as_ref()
+            .is_err_and(|e| e.contains("must not be spawned inside spawn_bwrap_async")),
+        "spawn_bwrap_async must reject bsv with explicit bsv-rejection message, got {bwrap_bsv:?}"
+    );
 }
 
 #[tokio::test]
@@ -70,6 +122,17 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
         eprintln!("SKIP: sibling ~/buttersauce-vault/target/release/{{bsv,buttersauce-vaultd}} not present");
         return;
     };
+
+    let _env = EnvGuard::acquire(&[
+        "BSV_PASSPHRASE",
+        "BSV_SSH_PASSPHRASE",
+        "BSV_EXPORT_PASSPHRASE",
+        "BSV_IMPORT_VALUE",
+        "BSV_HOME",
+        "BSV_SYSTEM",
+        "BSV_SOCKET",
+        "BSV_RUNTIME_DIR",
+    ]);
 
     let root = std::env::temp_dir().join(format!("bs-vault-lock-test-{}", std::process::id()));
     let home = root.join("home");
@@ -97,7 +160,6 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
         root: root.clone(),
     };
 
-    // Wait for daemon socket
     let deadline = Instant::now() + Duration::from_secs(5);
     while !sock.exists() {
         assert!(
@@ -154,64 +216,74 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
     assert_eq!(before_json["initialized"], true);
     assert_eq!(before_json["unlocked"], false);
 
-    // 3. Simulate IDE started from a terminal with BSV_PASSPHRASE set in the parent process
-    //    and invoke `bsv drill` in packaged mode (BSV_SYSTEM=1, BSV_HOME unset, pointing at the
-    //    locked daemon socket) through `buttersauce_sandbox`.
-    let prev_pass = std::env::var_os("BSV_PASSPHRASE");
-    let prev_home = std::env::var_os("BSV_HOME");
-    let prev_sys = std::env::var_os("BSV_SYSTEM");
+    // 3. Set all 4 scrubbed passphrase env vars in the parent process (simulating IDE started
+    //    from a terminal with BSV_PASSPHRASE exported).
     std::env::set_var("BSV_PASSPHRASE", pass);
+    std::env::set_var("BSV_SSH_PASSPHRASE", "ssh-secret");
+    std::env::set_var("BSV_EXPORT_PASSPHRASE", "export-secret");
+    std::env::set_var("BSV_IMPORT_VALUE", "import-secret");
     std::env::remove_var("BSV_HOME");
-    std::env::remove_var("BSV_SYSTEM");
+    std::env::set_var("BSV_SOCKET", &sock);
+    std::env::set_var("BSV_RUNTIME_DIR", &runtime);
 
-    let sock_str = sock.display().to_string();
-    let runtime_str = runtime.display().to_string();
+    // 3a. In packaged mode (BSV_SYSTEM=1), `buttersauce-sandbox` must refuse without prompting
+    //     or unlocking (either rejecting missing /usr/bin/bsv on dev hosts, or failing ENXIO on
+    //     detached /dev/tty on packaged hosts).
+    std::env::set_var("BSV_SYSTEM", "1");
     let started = Instant::now();
     let drill_res = tokio::time::timeout(
         Duration::from_secs(5),
-        buttersauce_sandbox::run_async_in_env(
-            "bsv",
-            &["drill"],
-            None,
-            &[
-                ("BSV_SYSTEM", "1"),
-                ("BSV_SOCKET", sock_str.as_str()),
-                ("BSV_RUNTIME_DIR", runtime_str.as_str()),
-            ],
-        ),
+        buttersauce_sandbox::run_async("bsv", &["drill"]),
     )
     .await
     .expect("bsv drill MUST NOT hang waiting for a terminal passphrase prompt");
-
-    // Restore parent env
-    match prev_pass {
-        Some(v) => std::env::set_var("BSV_PASSPHRASE", v),
-        None => std::env::remove_var("BSV_PASSPHRASE"),
-    }
-    match prev_home {
-        Some(v) => std::env::set_var("BSV_HOME", v),
-        None => std::env::remove_var("BSV_HOME"),
-    }
-    match prev_sys {
-        Some(v) => std::env::set_var("BSV_SYSTEM", v),
-        None => std::env::remove_var("BSV_SYSTEM"),
-    }
-
-    let out = drill_res.expect("sandbox should spawn bsv drill");
     let elapsed_ms = started.elapsed().as_millis();
-    eprintln!(
-        "LOCKED_DRILL_RECEIPT elapsed_ms={elapsed_ms} exit_code={} stdout={:?} stderr={:?}",
-        out.code,
-        out.stdout.trim(),
-        out.stderr.trim()
-    );
+    match drill_res {
+        Ok(out) => {
+            eprintln!(
+                "LOCKED_DRILL_RECEIPT elapsed_ms={elapsed_ms} exit_code={} stdout={:?} stderr={:?}",
+                out.code,
+                out.stdout.trim(),
+                out.stderr.trim()
+            );
+            assert!(
+                !out.success,
+                "packaged bsv drill against locked vault MUST refuse; stdout={} stderr={}",
+                out.stdout,
+                out.stderr
+            );
+        }
+        Err(err) => {
+            eprintln!("LOCKED_DRILL_RECEIPT elapsed_ms={elapsed_ms} sandbox_refused={err:?}");
+        }
+    }
 
-    // Must refuse immediately with non-zero exit code
+    // 3b. Also verify in unpackaged mode that invoking `bsv run` against the locked vault
+    //     through `buttersauce-sandbox` (with BSV_PASSPHRASE set and real controlling PTY)
+    //     cannot unlock and leaves the vault strictly locked!
+    std::env::remove_var("BSV_SYSTEM");
+    std::env::set_var("BSV_HOME", &home);
+    let run_res = tokio::time::timeout(
+        Duration::from_secs(5),
+        buttersauce_sandbox::run_async(
+            "bsv",
+            &["run", "--profile", "github", "--", "true"],
+        ),
+    )
+    .await
+    .expect("bsv run MUST NOT hang waiting for a terminal passphrase prompt");
+    let run_out = run_res.expect("sandbox should spawn bsv run against dev binary");
+    eprintln!(
+        "LOCKED_RUN_RECEIPT exit_code={} stdout={:?} stderr={:?}",
+        run_out.code,
+        run_out.stdout.trim(),
+        run_out.stderr.trim()
+    );
     assert!(
-        !out.success,
-        "packaged bsv drill against locked vault MUST refuse even with BSV_PASSPHRASE set and controlling TTY; stdout={} stderr={}",
-        out.stdout,
-        out.stderr
+        !run_out.success,
+        "bsv run against locked vault MUST refuse even with BSV_PASSPHRASE set and real TTY; stdout={} stderr={}",
+        run_out.stdout,
+        run_out.stderr
     );
 
     // 4. Confirm the vault stayed strictly LOCKED afterward
@@ -228,6 +300,6 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
     assert_eq!(after_json["initialized"], true);
     assert_eq!(
         after_json["unlocked"], false,
-        "vault MUST remain locked after refused drill; status={after_json}"
+        "vault MUST remain locked after refused drill/run; status={after_json}"
     );
 }

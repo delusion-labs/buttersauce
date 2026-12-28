@@ -378,11 +378,11 @@ fn core_post(path: &str, body: &Value, read_timeout_secs: u64) -> Result<Value, 
     resp.into_json().map_err(|e| e.to_string())
 }
 
-fn core_post_allow_status(
+fn core_post_allow_statuses(
     path: &str,
     body: &Value,
     read_timeout_secs: u64,
-    allowed_status: u16,
+    allowed_statuses: &[u16],
 ) -> Result<Value, String> {
     let base = hive_http_base()?;
     let url = format!("{base}{path}");
@@ -392,11 +392,20 @@ fn core_post_allow_status(
     }
     match req.send_json(body) {
         Ok(resp) => resp.into_json().map_err(|e| e.to_string()),
-        Err(ureq::Error::Status(code, resp)) if code == allowed_status => {
+        Err(ureq::Error::Status(code, resp)) if allowed_statuses.contains(&code) => {
             resp.into_json().map_err(|e| e.to_string())
         }
         Err(other) => Err(format_ureq_error(other)),
     }
+}
+
+fn core_post_allow_status(
+    path: &str,
+    body: &Value,
+    read_timeout_secs: u64,
+    allowed_status: u16,
+) -> Result<Value, String> {
+    core_post_allow_statuses(path, body, read_timeout_secs, &[allowed_status])
 }
 
 fn core_delete(path: &str, read_timeout_secs: u64) -> Result<Value, String> {
@@ -986,7 +995,7 @@ async fn hive_settings_keys_post(payload: serde_json::Value) -> Result<serde_jso
 
 #[tauri::command]
 async fn hive_settings_vault_broker_get() -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(|| core_get("/api/hive/settings/vault-broker", 8))
+    tauri::async_runtime::spawn_blocking(|| core_get("/api/hive/settings/vault-broker", 15))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -994,7 +1003,7 @@ async fn hive_settings_vault_broker_get() -> Result<serde_json::Value, String> {
 #[tauri::command]
 async fn hive_settings_vault_broker_drill() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        core_post("/api/hive/settings/vault-broker/drill", &json!({}), 20)
+        core_post_allow_statuses("/api/hive/settings/vault-broker/drill", &json!({}), 50, &[404, 502])
     })
     .await
     .map_err(|e| e.to_string())?
