@@ -9,7 +9,7 @@ Your IDE gets acquired. Free tiers vanish. Half the viral desktop agents let a p
 - **A real coder loop, not a chat box:** Bounded 18-step tool use with `glob_files`, `grep_content`, `list_dir`, `read_file_range`, `edit_file`, `write_file`, sandboxed `run_command`, `symbols_outline`, and `inspect_diagnostics`. GUI Python scripts get a Launch card. Attach `@Folder` or `@Errors` from the composer.
 - **Fail-closed privacy:** `BUTTERSAUCE_LOCAL_ONLY=1` returns `403` on cloud discovery, remote MCP probes, external map tiles, and outbound research.
 - **Zero-theater gate:** Every PR runs `verify-truth.sh` (`0` `#[allow(dead_code)]`, `0` `Command::new` outside sandbox, `clippy -D warnings`) or bounces. All failed attempts (`ok=0`), latencies, and tool calls hit SQLite (`Activity`).
-- **Honest footprint (measured 2026-12-27):** `~58 MB` isolated idle RSS on `buttersauce-hive`, `19.9 MB` slim `.deb` (hive + deck + ctl + camera + phone; voice daemon omitted), `0` `cargo audit` vulnerabilities, Loom-verified lock-free state.
+- **Honest footprint (measured 2026-12-28):** `57.3 MB` isolated idle RSS on `buttersauce-hive`, `20.2 MB` slim `.deb` (hive + deck + ctl + camera + phone; voice daemon omitted), `0` `cargo audit` vulnerabilities, Loom-verified lock-free state.
 - **Live Screen Sight & Vision Firewall:** Continuous authenticated multipart MJPEG screen & webcam sight (`Vision` pane) with X11 + native Wayland (`grim` / `xdg-desktop-portal`) capture, sensitive-window auto-pause, and `frame_firewall.rs` enforced as the sole outbound vision HTTP client.
 - **Optional CUDA Voice Biometrics + Anti-Spoofing:** Local `ECAPA-TDNN` speaker verification + CUDA `Whisper` ASR + `aasist.onnx` anti-spoofing engine (`BUTTERSAUCE_ANTISPOOF_REQUIRED=1` fail-closed) + single-use 2-word randomized spoken challenges for destructive actions.
 - **Sandboxed `SKILL.md` + LAN Phone Relay:** Community `SKILL.md` imports require a declarative `bwrap` permission manifest (`network: none|loopback`, `timeout_secs`, strict root allowlists); native Rust `buttersauce-phone` (`:7856`) pairs your phone over LAN/HTTPS with one QR scan.
@@ -32,12 +32,13 @@ Want the 5-minute tour of the codebase first? Read **[`docs/ARCHITECTURE_MAP.md`
 | Area | Status | Reality Check |
 | --- | --- | --- |
 | `bwrap` sandbox & `LOCAL_ONLY=1` | **Working** | Sole `Command::new` site in `crates/buttersauce-sandbox`; `../` escapes return `400`; cloud egress fails closed (`403`) |
-| Native Rust + Tauri Linux desk | **Working** | `~58 MB` isolated idle RSS (`buttersauce-hive`, 2026-12-27), `19.9 MB` slim `.deb`, `Graphite` / `Light` / `High Contrast` themes |
+| Native Rust + Tauri Linux desk | **Working** | `57.3 MB` isolated idle RSS (`buttersauce-hive`, 2026-12-28), `20.2 MB` slim `.deb`, `Graphite` / `Light` / `High Contrast` themes |
 | Bounded agent loop & coder tools | **Working** | 18-step cap, promise/duplicate guards, `@Folder` / `@Errors`, GUI Launch cards, sandboxed `run_command` |
 | Live Screen Sight & Vision Firewall | **Working** | X11 + native Wayland (`grim` / `xdg-desktop-portal`), authenticated MJPEG stream, `frame_firewall.rs` sole outbound client, sensitive-window auto-pause |
 | Sandboxed `SKILL.md` manifests | **Working** | `POST /api/hive/skills/import` (`skill_md`) fails closed without `permissions` (`network`, `timeout_secs`, root allowlists) |
 | Local `Code Diff` | **Working** | Atomic worktree Apply/Reject with `409` conflict rollback |
 | MCP `2026-07-28` + legacy fallback | **Working** | Settings probe and runtime tool calls try stateless `server/discover`, then `initialize` |
+| Grounded research & nearby geo | **Working** | Short research queries require query-token coverage in the spoken answer and source titles; nearby lookup fails closed without a fresh GPS fix and keeps named POIs rather than street labels |
 | LAN/HTTPS Phone Relay + QR | **Working** | Native Rust `buttersauce-phone` (`:7856`) proxies `/mobile` & `/location` with one-scan QR pairing |
 | CUDA Voice + `aasist.onnx` + Challenge | **Optional** | Voice bundle: CUDA `ECAPA-TDNN` + `Whisper` + ONNX `AntiSpoofEngine` (`./scripts/fetch-aasist.sh`, SHA-256 `130e536266b7c537f9a13029e1612a9f392fd1cc827783683b6d1c062a3db5e1`; missing weight fail-closed) + 2-word spoken destructive challenge |
 | `sqlite-vec` vector search | **Working** | Pinned to `v0.1.9` (`DELETE` chunk reclamation & `#274` regression tested); falls back to FTS5 if absent |
@@ -45,7 +46,7 @@ Want the 5-minute tour of the codebase first? Read **[`docs/ARCHITECTURE_MAP.md`
 
 ## Two Open Community Challenges (Grab a Wrench)
 
-1. **The 8 GB Club (`#3`):** Drop a benchmarked `models.toml` + `OLLAMA_KV_CACHE_TYPE=q8_0` recipe for your 6–12 GB GPU with real `tok/s` and tool-call pass rates.
+1. **The 8 GB Club (`#3`):** [`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md) §5 records an 8 GB-class recipe on this 12 GB RTX 3060. An actual 8 GB laptop measurement is still open. Drop a benchmarked `models.toml` + `OLLAMA_KV_CACHE_TYPE=q8_0` recipe for your 6–12 GB GPU with real `tok/s` and tool-call pass rates.
 2. **Break the Sauce (`#7`):** Try to escape `bwrap`, bypass `BUTTERSAUCE_LOCAL_ONLY=1`, trick `Ask-First`, or spoof `ECAPA-TDNN`. Every confirmed bypass gets a numbered Hall-of-Fame entry (`BS-001`+) and a permanent regression test.
 
 See **[`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)** for the full starter list.
@@ -53,7 +54,7 @@ See **[`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)** for the full st
 ## Why Buttersauce
 
 - **Real Bubblewrap containment (no `shell=True`):** Every production subprocess routes through `crates/buttersauce-sandbox` (`bwrap` unprivileged userns/netns, binary allowlist, canonicalized `../` workspace boundary rejecting out-of-root repo paths with HTTP `400`).
-- **Native Rust + Tauri Linux footprint:** `~58 MB` isolated idle RSS (`buttersauce-hive`), `19.9 MB` slim `.deb` (including `buttersauce-ctl`; CUDA voice daemon is a separate optional bundle), `cargo clippy --workspace --all-targets -- -D warnings` clean, `0` `cargo audit` vulnerabilities, `0` `#[allow(dead_code)]`.
+- **Native Rust + Tauri Linux footprint:** `57.3 MB` isolated idle RSS (`buttersauce-hive`), `20.2 MB` slim `.deb` (including `buttersauce-ctl`; CUDA voice daemon is a separate optional bundle), `cargo clippy --workspace --all-targets -- -D warnings` clean, `0` `cargo audit` vulnerabilities, `0` `#[allow(dead_code)]`.
 - **BYOM, Key Vault & MCP `2026-07-28`:** Connect local Ollama, LM Studio/vLLM, OpenAI, Anthropic (`anthropic-version: 2026-10-21`), Google Gemini (`x-goog-api-key`), or OpenRouter directly in Settings; store API keys in Linux Secret Service (with explicit `0600` headless fallback); probe and call MCP `2026-07-28` stateless `server/discover` servers, with clean fallback to legacy `initialize` and per-tool `Read-Only` / `Ask Before Write` gates.
 - **Zero-theater auditability & strict privacy lock:** Every turn, failed primary model attempt (`ok=0`), latency breakdown, and tool call is persisted in SQLite (`Activity`); `BUTTERSAUCE_LOCAL_ONLY=1` fails closed (`403`) on cloud model discovery, remote MCP probes, external map tiles, and outbound research; `Code Diff` runs an atomic sandboxed git worktree Apply/Reject runner with `409` conflict rollback.
 - **5-mode Autonomy engine:** Explicit `Standby`, `Observer`, `Ask-First` (default), `Interactive`, and `Proactive` modes with TTL proposal cards, dismiss cooldowns, and active-call suppression — orthogonal to your `Local Only` privacy lock.
@@ -101,9 +102,9 @@ Power users who want the extra workstation modules (**`Sky Hub`, `Geo Map`, `Lif
 
 Full tier-split numbers (never mixing fast unit checks with local LLM inference times) live in **[`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md)** and **[`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md)**:
 
-- **100-task automated module eval (`scripts/eval-modules-v1.mjs`, measured 2026-12-26):** `96 / 100 PASS` (`81/81` deterministic/git/API/boundary tasks, p50 `22 ms` / p95 `1110 ms`; `15/19` live local 3B/8B Ollama tasks on RTX 3060, p50 `1122 ms` / p95 `9681 ms`; all 4 local-model failures documented plainly). This score predates the 2026-12-27 agent-loop work and has not been re-run as a new 100-task claim.
+- **100-task automated module eval (`scripts/eval-modules-v1.mjs`, measured 2026-12-28):** `100 / 100 PASS` (`0 FAIL`, `0 TIMEOUT`, `0 SKIPPED`; `19/19` live local 3B/8B/VLM Ollama tasks on RTX 3060, p50 `1175 ms` / p95 `5359 ms`). The earlier `96 / 100` (`2026-12-26`) and discarded `87 / 100` runs stay documented in [`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md).
 - **Concurrency:** `buttersauce-worldstate` Loom model clean + `383,589,530` reads / `60 s` / `0` torn reads.
-- **Documentation map:** [`docs/INDEX.md`](docs/INDEX.md) · [`docs/ARCHITECTURE_MAP.md`](docs/ARCHITECTURE_MAP.md) · [`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md) · [`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md) · [`docs/UI_RUBRIC.md`](docs/UI_RUBRIC.md) · [`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)
+- **Documentation map:** [`docs/INDEX.md`](docs/INDEX.md) · [`docs/ARCHITECTURE_MAP.md`](docs/ARCHITECTURE_MAP.md) · [`docs/BENCHMARKS_V01.md`](docs/BENCHMARKS_V01.md) · [`docs/EVAL_V1_MODULES.md`](docs/EVAL_V1_MODULES.md) · [`docs/INSTALL_PROOF.md`](docs/INSTALL_PROOF.md) · [`docs/UI_RUBRIC.md`](docs/UI_RUBRIC.md) · [`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)
 
 ## Quickstart (Linux)
 
@@ -147,7 +148,7 @@ cargo test -p buttersauce-hive --test seqlock_loom --features loom
 cargo build --release --workspace --bins
 cargo build --release --manifest-path deck/src-tauri/Cargo.toml
 
-# Slim Core v0.1 package (default BUTTERSAUCE_INCLUDE_VOICE=0 -> 19.9 MB .deb measured 2026-12-27; omits the CUDA voice daemon):
+# Slim Core v0.1 package (default BUTTERSAUCE_INCLUDE_VOICE=0 -> 20.2 MB .deb measured 2026-12-28; omits the CUDA voice daemon):
 BUTTERSAUCE_PACKAGE_SKIP_BUILD=1 BUTTERSAUCE_DIST_DIR=/tmp/buttersauce-pkg-test ./scripts/package-linux.sh
 
 # Optional full bundle including local voice weights (Whisper/Piper/ECAPA/Silero):
@@ -184,7 +185,7 @@ Point `buttersauce-deck` at the same isolated instance with `BUTTERSAUCE_HIVE_HT
 ### Known Upstream Dependency Disclosures
 
 - **Root workspace (`Cargo.lock`):** `cargo audit` reports **`0` vulnerabilities** and `1` allowed warning (`RUSTSEC-2026-0706` on `git2@0.21.0` `DiffBinaryFile::data()`, which Buttersauce does not call); `cargo deny check` passes (`advisories ok, bans ok, licenses ok, sources ok`).
-- **Desktop Tauri shell (`deck/src-tauri/Cargo.lock`):** `cargo audit` reports **`0` vulnerabilities** and `6` upstream Tauri/GTK3 transitive warnings (`RUSTSEC-2026-0543` `chrono@0.4.45`, `RUSTSEC-2024-0370` `proc-macro-error@1.0.4`, `RUSTSEC-2026-0371` `zbus_names@4.3.5`, `RUSTSEC-2026-0370` `zvariant@5.15.1`, `RUSTSEC-2026-0372` `zvariant_derive@5.15.1`, `RUSTSEC-2024-0429` `glib@0.18.5` pinned by `gtk 0.18.2` / `webkit2gtk 2.0.2` / `tauri 2.12.5`).
+- **Desktop Tauri shell (`deck/src-tauri/Cargo.lock`):** `cargo audit` reports **`0` vulnerabilities** and `3` upstream Tauri transitive warnings (`RUSTSEC-2026-0371` `zbus_names@4.3.5`, `RUSTSEC-2026-0370` `zvariant@5.15.1`, `RUSTSEC-2026-0372` `zvariant_derive@5.15.1`). The lock now pins `glib@0.22.11`.
 
 ## License & Security
 

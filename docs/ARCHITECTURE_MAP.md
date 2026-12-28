@@ -38,6 +38,8 @@ buttersauce-blackboard    buttersauce-sandbox       buttersauce-omniscience
 | Model routing, timeouts, VRAM headroom | `crates/buttersauce-hive/src/llm/pool/transport.rs` & `models.toml` |
 | Sandboxed git worktree Apply / Reject | `crates/buttersauce-hive/src/hive_api/pane_actions.rs` |
 | Screen capture (X11 + Wayland `grim` / `xdg-desktop-portal`) | `crates/buttersauce-hive/src/screen_source.rs` |
+| Grounded web/Wikipedia research | `crates/buttersauce-hive/src/engine/research.rs` |
+| Nearby / map-origin geo lookup and named POIs | `crates/buttersauce-hive/src/geo.rs` & `crates/buttersauce-hive/src/location.rs` |
 | MCP probe + dual-era tool calls (`2026-07-28` then legacy `initialize`) | `crates/buttersauce-hive/src/settings_api.rs` & `crates/buttersauce-hive/src/mcp/client.rs` |
 | Voice ASR / CUDA `ECAPA-TDNN` / TTS | `crates/buttersauce-audio/src/` (`speaker.rs`, `asr.rs`, `autonomy_gate.rs`) |
 | Desktop UI & Assistant stream | `deck/src/panes/AssistantView.tsx` & `deck/src/panes/WorkspaceShell.tsx` |

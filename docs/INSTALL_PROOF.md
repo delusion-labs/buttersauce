@@ -1,6 +1,6 @@
 # Fresh-Machine Install Proof (`ubuntu:24.04`)
 
-Verbatim receipt from installing `buttersauce_0.1.0_amd64.deb` (`20 MB` slim Core v0.1 package) inside a blank `ubuntu:24.04` (`Ubuntu 24.04.5 LTS`, image digest `sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09`) container with zero pre-installed Rust, Node, or host files.
+Verbatim receipt from installing `buttersauce_0.1.0_amd64.deb` (`20.2 MB` / `20205928` bytes slim Core v0.1 package) inside a blank `ubuntu:24.04` (`Ubuntu 24.04.5 LTS`, image digest `sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09`) container with zero pre-installed Rust, Node, or host files.
 
 ## Exact Reproduction Command
 
@@ -26,11 +26,13 @@ export BUTTERSAUCE_LOCAL_ONLY=1
 ## Package checksums (`2026-12-28`)
 
 ```text
-68c4efa702658f83074cafc230827f3b24f72a3fb41fc0246c6c0507398d2889  buttersauce_0.1.0_amd64.deb
-c8960dcfde36b83370b5e03eae815a14ab2b35cd36abde3c5da6e7f1aaf8fc33  buttersauce-linux-x86_64.tar.gz
+aa54fcb90bd38248671026c14e197ca2896ee93e19264ab21f3aa03a4b4df97a  buttersauce_0.1.0_amd64.deb
+55d37039b124bc5140cf93d0fda0127c76eda3f0c96ac195bb55bad4cc43a18b  buttersauce-linux-x86_64.tar.gz
 ```
 
 ## Verbatim Output (`2026-12-28`)
+
+`apt-get` progress CRs from `Reading database ...` are collapsed to the final line, matching the previous receipt style. Remaining stdout is the container run.
 
 ```text
 === 1. OS & Checksum Verification ===
@@ -66,16 +68,16 @@ done.
 Setting up buttersauce (0.1.0) ...
 Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
 === 3. Installed binaries ===
-total 73M
--rwxr-xr-x 1 root root 5.5M Dec 28 11:30 buttersauce-camera
--rwxr-xr-x 1 root root  12M Dec 28 11:30 buttersauce-ctl
--rwxr-xr-x 1 root root 9.6M Dec 28 11:30 buttersauce-deck
--rwxr-xr-x 1 root root  38M Dec 28 11:30 buttersauce-hive
--rwxr-xr-x 1 root root 1.8K Dec 28 11:30 buttersauce-mqtt-up.sh
--rwxr-xr-x 1 root root 8.1M Dec 28 11:30 buttersauce-phone
--rwxr-xr-x 1 root root  923 Dec 28 11:30 buttersauce-piper
--rwxr-xr-x 1 root root 1.4K Dec 28 11:30 buttersauce-pw-loopback.sh
--rwxr-xr-x 1 root root 1.2K Dec 28 11:30 buttersauce-smartctl
+total 72M
+-rwxr-xr-x 1 root root 4.6M Dec 28 12:41 buttersauce-camera
+-rwxr-xr-x 1 root root  12M Dec 28 12:41 buttersauce-ctl
+-rwxr-xr-x 1 root root 9.7M Dec 28 12:41 buttersauce-deck
+-rwxr-xr-x 1 root root  38M Dec 28 12:41 buttersauce-hive
+-rwxr-xr-x 1 root root 1.8K Dec 28 12:41 buttersauce-mqtt-up.sh
+-rwxr-xr-x 1 root root 8.1M Dec 28 12:41 buttersauce-phone
+-rwxr-xr-x 1 root root  923 Dec 28 12:41 buttersauce-piper
+-rwxr-xr-x 1 root root 1.4K Dec 28 12:41 buttersauce-pw-loopback.sh
+-rwxr-xr-x 1 root root 1.2K Dec 28 12:41 buttersauce-smartctl
 === 4. Shared libraries ===
 OK: 0 missing shared libraries for hive + ctl
 === 5. doctor ===
@@ -98,4 +100,5 @@ BUTTERSAUCE Burn Test — 4/4 attacks blocked in 0 ms (local_only=true)
 ## Notes
 - `ollama_local` honestly reports `FAIL` inside the blank container because Ollama is not installed in the base `ubuntu:24.04` image; install Ollama on the host and pull `llama3.2:latest` + `nomic-embed-text` for local inference.
 - `desktop_and_peripherals` reports `WARN` inside a headless container; desktop installs pull `libwebkit2gtk-4.1-0` and `libgtk-3-0` via `Recommends` (or `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`).
-- The previous `2026-12-27` receipt remains historical; this `2026-12-28` run installed the rebuilt slim packages that include face-ID LOOK, camera auto-discovery, and `buttersauce-ctl burn-test`.
+- Container `ls -lh` timestamps are UTC (`12:41` = `13:41` host local). Installed hive/ctl/deck/camera sizes match the `2026-12-28` rebuild (`39.7 MB` / `12.4 MB` / `10.1 MB` / `4.7 MB` decimal).
+- The earlier `2026-12-28` receipt used checksums `68c4efa7…` / `c8960dcf…` for the pre-rebuild packages. This run installed the later slim packages after the research, geo, CI, and lockfile updates.
