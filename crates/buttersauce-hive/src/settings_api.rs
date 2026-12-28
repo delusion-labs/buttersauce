@@ -440,6 +440,20 @@ pub async fn keys_get() -> impl IntoResponse {
     (StatusCode::OK, Json(crate::vault::list_keys_masked().await))
 }
 
+pub async fn vault_broker_get() -> impl IntoResponse {
+    (StatusCode::OK, Json(crate::vault::probe_bsv_broker().await))
+}
+
+pub async fn vault_broker_drill_post() -> impl IntoResponse {
+    let res = crate::vault::run_bsv_drill().await;
+    let code = if res.get("installed").and_then(Value::as_bool) == Some(false) {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::OK
+    };
+    (code, Json(res))
+}
+
 pub async fn keys_post(Json(body): Json<Value>) -> impl IntoResponse {
     let action = body
         .get("action")
@@ -1442,6 +1456,51 @@ pub async fn doctor_get() -> impl IntoResponse {
         },
         "fix": if is_fallback {
             Some("sudo apt install libsecret-tools gnome-keyring")
+        } else {
+            None::<&str>
+        },
+    }));
+
+    // 3b. Companion Phantom-Token Broker (buttersauce-vault / bsv)
+    let broker = crate::vault::probe_bsv_broker().await;
+    let broker_installed = broker
+        .get("installed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let broker_unlocked = broker
+        .get("unlocked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let broker_status_str = broker
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("not_installed");
+    let broker_ver = broker
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("—");
+    checks.push(json!({
+        "id": "vault_broker",
+        "name": "Phantom-Token Broker (buttersauce-vault)",
+        "status": if !broker_installed {
+            "info"
+        } else if broker_status_str == "running" {
+            "ok"
+        } else {
+            "warn"
+        },
+        "detail": if !broker_installed {
+            "Optional companion (`bsv` / `buttersauce-vaultd`) not installed; using built-in Key Vault".to_string()
+        } else {
+            format!(
+                "buttersauce-vaultd v{broker_ver} ({broker_status_str}, {})",
+                if broker_unlocked { "unlocked" } else { "locked" }
+            )
+        },
+        "fix": if !broker_installed {
+            Some("Install buttersauce-vault (`bsv`) for phantom-token proxy & tripwire kill isolation")
+        } else if !broker_unlocked {
+            Some("Run `bsv unlock` to enable phantom-token brokering")
         } else {
             None::<&str>
         },

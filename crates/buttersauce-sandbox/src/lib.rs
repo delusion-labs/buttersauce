@@ -234,6 +234,29 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
             }
             Some((cands, extra))
         }
+        "bsv" => {
+            let mut cands = vec![
+                PathBuf::from("/usr/bin/bsv"),
+                PathBuf::from("/usr/local/bin/bsv"),
+                PathBuf::from("/opt/buttersauce-vault/bin/bsv"),
+            ];
+            let mut extra = Vec::new();
+            for sys_dir in ["/usr/local/bin", "/opt/buttersauce-vault/bin"] {
+                if let Ok(canon) = std::fs::canonicalize(sys_dir) {
+                    extra.push(canon);
+                }
+            }
+            if let Some(h) = home {
+                for sub in [".local/bin", "buttersauce-vault/target/release"] {
+                    let dir = h.join(sub);
+                    cands.push(dir.join("bsv"));
+                    if let Ok(canon) = std::fs::canonicalize(&dir) {
+                        extra.push(canon);
+                    }
+                }
+            }
+            Some((cands, extra))
+        }
         _ => None,
     }
 }

@@ -138,6 +138,14 @@ pub fn router(state: MobileState) -> Router {
             get(crate::settings_api::keys_get).post(crate::settings_api::keys_post),
         )
         .route(
+            "/api/hive/settings/vault-broker",
+            get(crate::settings_api::vault_broker_get),
+        )
+        .route(
+            "/api/hive/settings/vault-broker/drill",
+            post(crate::settings_api::vault_broker_drill_post),
+        )
+        .route(
             "/api/hive/settings/models",
             get(crate::settings_api::models_get).post(crate::settings_api::models_post),
         )
