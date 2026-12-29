@@ -37,10 +37,25 @@ struct VisionMeta<'a> {
 }
 
 fn vision_ok_payload(meta: VisionMeta<'_>, analysis: String) -> Value {
+    let low_model = meta.model.to_ascii_lowercase();
+    let (egress, provider) = if low_model.starts_with("ollama/") || low_model.contains("qwen2.5vl")
+    {
+        ("local", "ollama")
+    } else if low_model.starts_with("gemini") {
+        ("cloud", "gemini")
+    } else if low_model.starts_with("openrouter") {
+        ("cloud", "openrouter")
+    } else if low_model.starts_with("nvidia") || low_model.starts_with("nim") {
+        ("cloud", "nim")
+    } else {
+        ("cloud", "cloud")
+    };
     json!({
         "ok": true,
         "source": meta.source,
         "model": meta.model,
+        "vision_egress": egress,
+        "vision_provider": provider,
         "bytes": meta.bytes,
         "frames_analyzed": meta.frames_analyzed,
         "motion_pct": meta.motion_pct,
@@ -302,6 +317,8 @@ async fn run_vision_analyze_raw(source: &str, prompt: &str) -> Result<Value, Str
             return Ok(serde_json::json!({
                 "ok": true,
                 "source": "screen",
+                "vision_egress": "none",
+                "vision_provider": "none",
                 "analysis": crate::engine::agent_guard_self_window_note(),
                 "self_window": true,
             }));

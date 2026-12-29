@@ -784,6 +784,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     let mut llm_total_ms: u64 = 0;
     let (window_title, screen_note) = if crate::screen_session::is_on()
         && !bench_mode()
+        && (crate::screen_session::cloud_on() || crate::screen_session::is_local_only_enforced())
         && needs_live_screen_context(ctx.user_text)
         && explicit_live_vision_source(ctx.user_text).is_none()
         && match_instant_folder_list(ctx.user_text).is_none()
@@ -1686,10 +1687,21 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                     .unwrap_or("ollama")
                     .to_string();
                 let wants_followup = vision_prompt_needs_followup_tools(user_text);
+                let user_low_vis = user_text.to_ascii_lowercase();
+                let prompt_forces_local = [
+                    "stay on this machine",
+                    "stay local",
+                    "keep it local",
+                    "local only",
+                    "offline only",
+                ]
+                .iter()
+                .any(|k| user_low_vis.contains(k));
                 // Guard against silently leaking local-only screen text into a cloud text LLM
-                // on a second hop when Cloud Vision is OFF and BUTTERSAUCE_LOCAL_ONLY is NOT set.
+                // on a second hop when Cloud Vision is OFF (or prompt requested local-only)
+                // and BUTTERSAUCE_LOCAL_ONLY is NOT enforced globally.
                 let block_cloud_text_hop = vis_src == "screen"
-                    && egress == "local"
+                    && (egress == "local" || prompt_forces_local)
                     && wants_followup
                     && !crate::screen_session::is_local_only_enforced();
                 // Pure visual inspection (or privacy-gated local screen): return the grounded VLM

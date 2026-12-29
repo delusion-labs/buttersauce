@@ -542,7 +542,7 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
         ]
         .iter()
         .any(|v| lower.contains(v));
-    if !non_capture && (asks_screen_literal || asks_screen_dynamic) {
+    if (asks_screen_literal && !lower.contains("screen resolution")) || asks_screen_dynamic {
         return Some("screen");
     }
     let asks_camera = [

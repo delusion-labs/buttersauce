@@ -145,10 +145,10 @@ pub fn set_on(on: bool) -> Result<(), String> {
 }
 
 pub fn is_local_only_enforced() -> bool {
-    matches!(
-        std::env::var("BUTTERSAUCE_LOCAL_ONLY").ok().as_deref(),
-        Some("1") | Some("true") | Some("yes")
-    ) || crate::profile::load_profile().local_only
+    let env_local = std::env::var("BUTTERSAUCE_LOCAL_ONLY")
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    env_local || crate::profile::load_profile().local_only
 }
 
 pub fn cloud_on() -> bool {
@@ -1110,20 +1110,21 @@ mod tests {
         assert!(super::is_destructive("type", &split));
     }
 
-    #[test]
-    fn cloud_and_sensitive_windows_stay_closed() {
+    #[tokio::test]
+    async fn cloud_and_sensitive_windows_stay_closed() {
+        let _guard = TEST_SESSION_LOCK.lock().await;
         assert!(!super::cloud_on());
         assert!(super::set_cloud(true).is_err());
         assert!(!super::cloud_on());
 
-        // Even if a session is active, BUTTERSAUCE_LOCAL_ONLY=1 must refuse cloud vision.
+        // Even if a session is active, BUTTERSAUCE_LOCAL_ONLY=1 (or TRUE) must refuse cloud vision.
         let prev_local = std::env::var_os("BUTTERSAUCE_LOCAL_ONLY");
-        std::env::set_var("BUTTERSAUCE_LOCAL_ONLY", "1");
+        std::env::set_var("BUTTERSAUCE_LOCAL_ONLY", "TRUE");
         super::SESSION_ON.store(true, std::sync::atomic::Ordering::SeqCst);
         let refused = super::set_cloud(true);
         assert!(
             refused.is_err(),
-            "set_cloud(true) must be refused under BUTTERSAUCE_LOCAL_ONLY=1"
+            "set_cloud(true) must be refused under BUTTERSAUCE_LOCAL_ONLY=TRUE"
         );
         assert!(!super::cloud_on());
         super::SESSION_ON.store(false, std::sync::atomic::Ordering::SeqCst);
