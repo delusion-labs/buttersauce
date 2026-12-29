@@ -144,11 +144,22 @@ pub fn set_on(on: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub fn is_local_only_enforced() -> bool {
+    let env_local = std::env::var("BUTTERSAUCE_LOCAL_ONLY")
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+    env_local || crate::profile::load_profile().local_only
+}
+
 pub fn cloud_on() -> bool {
-    is_on() && CLOUD_ON.load(Ordering::SeqCst)
+    is_on() && CLOUD_ON.load(Ordering::SeqCst) && !is_local_only_enforced()
 }
 
 pub fn set_cloud(on: bool) -> Result<(), String> {
+    if on && is_local_only_enforced() {
+        CLOUD_ON.store(false, Ordering::SeqCst);
+        return Err("cloud vision refused: BUTTERSAUCE_LOCAL_ONLY is active".into());
+    }
     if on && !is_on() {
         return Err("cloud vision requires a session".into());
     }
@@ -1099,11 +1110,29 @@ mod tests {
         assert!(super::is_destructive("type", &split));
     }
 
-    #[test]
-    fn cloud_and_sensitive_windows_stay_closed() {
+    #[tokio::test]
+    async fn cloud_and_sensitive_windows_stay_closed() {
+        let _guard = TEST_SESSION_LOCK.lock().await;
         assert!(!super::cloud_on());
         assert!(super::set_cloud(true).is_err());
         assert!(!super::cloud_on());
+
+        // Even if a session is active, BUTTERSAUCE_LOCAL_ONLY=1 (or TRUE) must refuse cloud vision.
+        let prev_local = std::env::var_os("BUTTERSAUCE_LOCAL_ONLY");
+        std::env::set_var("BUTTERSAUCE_LOCAL_ONLY", "TRUE");
+        super::SESSION_ON.store(true, std::sync::atomic::Ordering::SeqCst);
+        let refused = super::set_cloud(true);
+        assert!(
+            refused.is_err(),
+            "set_cloud(true) must be refused under BUTTERSAUCE_LOCAL_ONLY=TRUE"
+        );
+        assert!(!super::cloud_on());
+        super::SESSION_ON.store(false, std::sync::atomic::Ordering::SeqCst);
+        match prev_local {
+            Some(v) => std::env::set_var("BUTTERSAUCE_LOCAL_ONLY", v),
+            None => std::env::remove_var("BUTTERSAUCE_LOCAL_ONLY"),
+        }
+
         assert!(super::window_is_sensitive(
             "Sign in — PayPal",
             "Google-chrome"

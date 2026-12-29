@@ -595,9 +595,15 @@ pub(super) fn match_instant_folder_list(raw: &str) -> Option<(String, std::path:
                 continue;
             }
             let low_path = canon.display().to_string().to_ascii_lowercase();
-            if ["/.ssh", "/.gnupg", "/.aws", "/.config/buttersauce", "/.config/aiden"]
-                .iter()
-                .any(|f| low_path.contains(f))
+            if [
+                "/.ssh",
+                "/.gnupg",
+                "/.aws",
+                "/.config/buttersauce",
+                "/.config/aiden",
+            ]
+            .iter()
+            .any(|f| low_path.contains(f))
             {
                 continue;
             }
@@ -778,6 +784,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     let mut llm_total_ms: u64 = 0;
     let (window_title, screen_note) = if crate::screen_session::is_on()
         && !bench_mode()
+        && (crate::screen_session::cloud_on() || crate::screen_session::is_local_only_enforced())
         && needs_live_screen_context(ctx.user_text)
         && explicit_live_vision_source(ctx.user_text).is_none()
         && match_instant_folder_list(ctx.user_text).is_none()
@@ -1669,14 +1676,53 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 .map(str::to_string);
             if vis_ok {
                 captured_vision_this_turn.insert(vis_src.to_string(), vis_res.clone());
-                // Pure visual inspection: return the grounded VLM description directly in 1 pass
-                // (saves an extra text-LLM round-trip and eliminates "I cannot see your screen" refusals).
-                if let Some(direct_reply) = analysis.filter(|_| !vision_prompt_needs_followup_tools(user_text)) {
+                let egress = vis_res
+                    .get("vision_egress")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("local")
+                    .to_string();
+                let provider = vis_res
+                    .get("vision_provider")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("ollama")
+                    .to_string();
+                let wants_followup = vision_prompt_needs_followup_tools(user_text);
+                let user_low_vis = user_text.to_ascii_lowercase();
+                let prompt_forces_local = [
+                    "stay on this machine",
+                    "stay local",
+                    "keep it local",
+                    "local only",
+                    "offline only",
+                ]
+                .iter()
+                .any(|k| user_low_vis.contains(k));
+                // Guard against silently leaking local-only screen text into a cloud text LLM
+                // on a second hop when Cloud Vision is OFF (or prompt requested local-only)
+                // and BUTTERSAUCE_LOCAL_ONLY is NOT enforced globally.
+                let block_cloud_text_hop = vis_src == "screen"
+                    && (egress == "local" || prompt_forces_local)
+                    && wants_followup
+                    && !crate::screen_session::is_local_only_enforced();
+                // Pure visual inspection (or privacy-gated local screen): return the grounded VLM
+                // description directly in 1 pass.
+                if let Some(raw_reply) =
+                    analysis.filter(|_| !wants_followup || block_cloud_text_hop)
+                {
                     let vlm_model = vis_res
                         .get("model")
                         .and_then(|v| v.as_str())
                         .unwrap_or("vision")
                         .to_string();
+                    let direct_reply = if egress == "cloud" {
+                        format!("[Cloud Vision · {provider}] {raw_reply}")
+                    } else if block_cloud_text_hop {
+                        format!(
+                            "{raw_reply}\n\n(Screen stayed strictly local on {vlm_model}; set BUTTERSAUCE_LOCAL_ONLY=1 or enable Cloud Vision before chaining follow-up tool steps on screen text.)"
+                        )
+                    } else {
+                        raw_reply
+                    };
                     return Ok(TurnOutcome {
                         speech: direct_reply.clone(),
                         route: "native_tools:vision_look".into(),
@@ -1685,6 +1731,8 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                             "route": "native_tools:vision_look",
                             "source": vis_src,
                             "model": vlm_model,
+                            "vision_egress": egress,
+                            "vision_provider": provider,
                             "text": direct_reply,
                         }),
                         waze_url: None,
@@ -1703,7 +1751,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 messages.push(json!({
                     "role": "system",
                     "content": format!(
-                        "Fresh live vision_look result (source={vis_src}): {vis_res}. Describe ONLY what is explicitly present in `analysis` and continue any requested workspace action."
+                        "Fresh live vision_look result (source={vis_src}, egress={egress}): {vis_res}. Describe ONLY what is explicitly present in `analysis` and continue any requested workspace action."
                     )
                 }));
             } else {

@@ -455,11 +455,58 @@ pub(super) fn explicit_voice_fx_intent(user_text: &str, model_text: &str) -> Opt
     None
 }
 
+fn is_non_capture_screen_query(lower: &str) -> bool {
+    [
+        "create a ",
+        "build a ",
+        "design a ",
+        "implement a ",
+        "write a ",
+        "code a ",
+        "component",
+        "css ",
+        "html ",
+        "tailwind",
+        "screen size",
+        "screen width",
+        "screen height",
+        "screen resolution",
+        "screen reader",
+        "screen time",
+        "screen recording",
+        "screen sharing",
+        "screen flickering",
+        "screen tearing",
+        "refresh rate",
+        "login screen",
+        "splash screen",
+        "loading screen",
+        "settings screen",
+        "home screen",
+        "welcome screen",
+        "lock screen",
+        "blue screen",
+        "green screen",
+        "split screen",
+        "full screen",
+        "fullscreen",
+        "touch screen",
+        "touchscreen",
+        "how to take a screenshot",
+        "how do i take a screenshot",
+        "what window manager",
+        "which window manager",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
+}
+
 pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
     let lower = text.trim().to_ascii_lowercase();
     if lower.is_empty() || explicit_camera_control_intent(&lower).is_some() {
         return None;
     }
+    let non_capture = is_non_capture_screen_query(&lower);
     let asks_screen_literal = [
         "what is on my screen",
         "what's on my screen",
@@ -472,8 +519,11 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
         "read my screen",
         "describe my screen",
         "inspect my screen",
-        "screenshot",
-        "what window",
+        "analyze my screen",
+        "what window is open",
+        "what window am i",
+        "what window is focused",
+        "what window is active",
         "o que está na tela",
         "olha minha tela",
         "что на экране",
@@ -481,21 +531,7 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
     ]
     .iter()
     .any(|k| lower.contains(k));
-    let is_ui_code_screen_query = [
-        "create a ",
-        "build a ",
-        "component",
-        "css ",
-        "screen size",
-        "screen width",
-        "screen height",
-        "login screen",
-        "splash screen",
-        "loading screen",
-    ]
-    .iter()
-    .any(|k| lower.contains(k));
-    let asks_screen_dynamic = !is_ui_code_screen_query
+    let asks_screen_dynamic = !non_capture
         && (lower.contains("my screen")
             || lower.contains("current screen")
             || lower.contains("the screen")
@@ -506,7 +542,7 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
         ]
         .iter()
         .any(|v| lower.contains(v));
-    if !is_ui_code_screen_query && (asks_screen_literal || asks_screen_dynamic) {
+    if (asks_screen_literal && !lower.contains("screen resolution")) || asks_screen_dynamic {
         return Some("screen");
     }
     let asks_camera = [
@@ -647,11 +683,28 @@ pub(super) fn needs_live_screen_context(user_text: &str) -> bool {
     {
         return false;
     }
+    if is_non_capture_screen_query(&lower) {
+        return false;
+    }
     if matches!(
         explicit_live_vision_source(user_text),
         Some("screen" | "window" | "both")
     ) {
         return true;
+    }
+    let is_code_this_ref = [
+        "look at this code",
+        "look at this file",
+        "look at this function",
+        "look at this diff",
+        "look at this repo",
+        "look at this pr",
+        "look at this error in ",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    if is_code_this_ref {
+        return false;
     }
     [
         "on my screen",
@@ -672,7 +725,6 @@ pub(super) fn needs_live_screen_context(user_text: &str) -> bool {
         "what is open",
         "look at this",
         "what am i looking at",
-        "screenshot",
         "click the ",
         "click on ",
         "click here",
