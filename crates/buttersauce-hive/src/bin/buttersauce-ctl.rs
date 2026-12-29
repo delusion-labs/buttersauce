@@ -1442,11 +1442,9 @@ fn evaluate_doctor_ok(checks: &[DoctorCheck]) -> bool {
 const BWRAP_SECURITY_FLOOR: (u64, u64, u64) = (0, 12, 0);
 
 fn parse_bwrap_semver(text: &str) -> Option<(u64, u64, u64)> {
-    let token = text.split_whitespace().find(|part| {
-        part.chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_digit())
-    })?;
+    let token = text
+        .split_whitespace()
+        .find(|part| part.chars().next().is_some_and(|ch| ch.is_ascii_digit()))?;
     let mut parts = token.split('.');
     let major = parts.next()?.parse::<u64>().ok()?;
     let minor = parts.next()?.parse::<u64>().ok()?;
@@ -2099,7 +2097,9 @@ fn elf_links_cuda(path: &std::path::Path) -> bool {
     let mut dynstr_idx: Option<u64> = None;
     let mut shdr = [0u8; 64];
     for idx in 0..e_shnum {
-        if f.seek(SeekFrom::Start(e_shoff + idx * e_shentsize)).is_err() {
+        if f.seek(SeekFrom::Start(e_shoff + idx * e_shentsize))
+            .is_err()
+        {
             return false;
         }
         if f.read_exact(&mut shdr).is_err() {
@@ -2273,7 +2273,10 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
         required: true,
         status: if verified == total { "pass" } else { "fail" },
         detail: if verified == total {
-            format!("{verified}/{total} pinned voice weights verified in {}", models_dir.display())
+            format!(
+                "{verified}/{total} pinned voice weights verified in {}",
+                models_dir.display()
+            )
         } else {
             format!(
                 "{verified}/{total} verified (missing: {:?}, mismatch: {:?})",
@@ -2283,7 +2286,10 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
         fix_hint: if verified == total {
             None
         } else {
-            Some("Run `./scripts/fetch-voice-models.sh` to fetch & SHA-256 verify all voice weights".into())
+            Some(
+                "Run `./scripts/fetch-voice-models.sh` to fetch & SHA-256 verify all voice weights"
+                    .into(),
+            )
         },
     });
 
@@ -2301,11 +2307,19 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
     checks.push(DoctorCheck {
         id: "physical_mic",
         required: false,
-        status: if mic_sources.is_empty() { "warn" } else { "pass" },
+        status: if mic_sources.is_empty() {
+            "warn"
+        } else {
+            "pass"
+        },
         detail: if mic_sources.is_empty() {
             "No non-monitor PipeWire microphone detected".into()
         } else {
-            format!("{} physical mic source(s) available (first: {})", mic_sources.len(), mic_sources[0])
+            format!(
+                "{} physical mic source(s) available (first: {})",
+                mic_sources.len(),
+                mic_sources[0]
+            )
         },
         fix_hint: if mic_sources.is_empty() {
             Some("Connect a microphone or set BUTTERSAUCE_AUDIO_DEVICE=<pipewire-source>".into())
@@ -2340,14 +2354,20 @@ async fn run_voice_doctor_checks() -> VoiceDoctorReport {
         required: false,
         status: if speaker_count > 0 { "pass" } else { "warn" },
         detail: if speaker_count > 0 {
-            format!("{speaker_count} enrolled speaker voiceprint(s) in {}", vp_path.display())
+            format!(
+                "{speaker_count} enrolled speaker voiceprint(s) in {}",
+                vp_path.display()
+            )
         } else {
             "No speaker voiceprints enrolled yet (open Studio -> Voice Enrollment)".into()
         },
         fix_hint: if speaker_count > 0 {
             None
         } else {
-            Some("Enroll your voice in Buttersauce Studio to lock voice commands to your voiceprint".into())
+            Some(
+                "Enroll your voice in Buttersauce Studio to lock voice commands to your voiceprint"
+                    .into(),
+            )
         },
     });
 

@@ -460,15 +460,18 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
     if lower.is_empty() || explicit_camera_control_intent(&lower).is_some() {
         return None;
     }
-    let asks_screen = [
+    let asks_screen_literal = [
         "what is on my screen",
         "what's on my screen",
         "on my screen",
         "look at my screen",
+        "look at my current screen",
         "look at the screen",
         "see my screen",
         "check my screen",
         "read my screen",
+        "describe my screen",
+        "inspect my screen",
         "screenshot",
         "what window",
         "o que está na tela",
@@ -478,7 +481,32 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
     ]
     .iter()
     .any(|k| lower.contains(k));
-    if asks_screen {
+    let is_ui_code_screen_query = [
+        "create a ",
+        "build a ",
+        "component",
+        "css ",
+        "screen size",
+        "screen width",
+        "screen height",
+        "login screen",
+        "splash screen",
+        "loading screen",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    let asks_screen_dynamic = !is_ui_code_screen_query
+        && (lower.contains("my screen")
+            || lower.contains("current screen")
+            || lower.contains("the screen")
+            || lower.contains("desktop screen"))
+        && [
+            "look", "see", "describe", "read", "quote", "what", "check", "inspect", "show",
+            "visible", "window", "text",
+        ]
+        .iter()
+        .any(|v| lower.contains(v));
+    if !is_ui_code_screen_query && (asks_screen_literal || asks_screen_dynamic) {
         return Some("screen");
     }
     let asks_camera = [

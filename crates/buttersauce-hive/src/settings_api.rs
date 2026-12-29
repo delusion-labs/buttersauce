@@ -1482,10 +1482,7 @@ pub async fn doctor_get() -> impl IntoResponse {
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or("not_installed");
-    let broker_ver = broker
-        .get("version")
-        .and_then(Value::as_str)
-        .unwrap_or("—");
+    let broker_ver = broker.get("version").and_then(Value::as_str).unwrap_or("—");
     let broker_detail_raw = broker.get("detail").and_then(Value::as_str);
     let broker_fix_raw = broker.get("fix").and_then(Value::as_str);
     checks.push(json!({

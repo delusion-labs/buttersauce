@@ -1256,6 +1256,22 @@ pub async fn voice_status_get() -> impl IntoResponse {
     (StatusCode::OK, Json(payload))
 }
 
+fn is_vision_or_embed_model(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    [
+        "embed",
+        "nomic",
+        "bge",
+        "vl",
+        "llava",
+        "moondream",
+        "bakllava",
+        "minicpm-v",
+    ]
+    .iter()
+    .any(|tok| low.contains(tok))
+}
+
 async fn resolve_ollama_stream_model(http: &reqwest::Client, ollama_base: &str) -> Option<String> {
     if let Ok(m) = std::env::var("BUTTERSAUCE_OLLAMA_MODEL") {
         let trimmed = m.trim();
@@ -1279,16 +1295,65 @@ async fn resolve_ollama_stream_model(http: &reqwest::Client, ollama_base: &str) 
         .and_then(Value::as_array)?
         .iter()
         .filter_map(|m| m.get("name").and_then(Value::as_str).map(str::to_string))
-        .filter(|n| {
-            let low = n.to_ascii_lowercase();
-            !low.contains("embed") && !low.contains("nomic") && !low.contains("bge")
-        })
+        .filter(|n| !is_vision_or_embed_model(n))
         .collect();
-    for preferred in ["hermes3", "llama3", "qwen2.5:7b", "qwen2.5", "mistral"] {
-        if let Some(found) = names.iter().find(|n| {
-            let low = n.to_ascii_lowercase();
-            low.contains(preferred) && !low.contains("vl")
-        }) {
+    if names.is_empty() {
+        return None;
+    }
+
+    // 1. Honor explicit non-vision Ollama worker model configured in Settings (`settings_models.json`).
+    let settings_path = data_dir().join("settings_models.json");
+    if let Ok(raw) = std::fs::read_to_string(&settings_path) {
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            if let Some(worker) = v
+                .pointer("/roles/worker")
+                .and_then(Value::as_str)
+                .and_then(|s| s.strip_prefix("ollama:"))
+                .filter(|m| !is_vision_or_embed_model(m))
+            {
+                if let Some(matched) = names.iter().find(|n| n.as_str() == worker) {
+                    return Some(matched.clone());
+                }
+            }
+        }
+    }
+
+    // 2. Reuse an already-warm non-VLM chat model currently resident in VRAM (0 ms cold-load penalty).
+    let ps_url = format!("{ollama_base}/api/ps");
+    if let Ok(ps_resp) = http
+        .get(&ps_url)
+        .timeout(std::time::Duration::from_millis(800))
+        .send()
+        .await
+    {
+        if ps_resp.status().is_success() {
+            if let Ok(ps_body) = ps_resp.json::<Value>().await {
+                if let Some(running) = ps_body.get("models").and_then(Value::as_array) {
+                    for m in running {
+                        if let Some(name) = m.get("name").and_then(Value::as_str) {
+                            if !is_vision_or_embed_model(name) {
+                                return Some(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Prefer fast, responsive local models first (llama3.2 ~2 GB -> 7B/8B -> 14B).
+    for preferred in [
+        "llama3.2",
+        "qwen2.5:7b",
+        "hermes3",
+        "llama3",
+        "qwen2.5",
+        "mistral",
+    ] {
+        if let Some(found) = names
+            .iter()
+            .find(|n| n.to_ascii_lowercase().contains(preferred))
+        {
             return Some(found.clone());
         }
     }
