@@ -534,7 +534,17 @@ Use the local face-gallery identity block when present. If a face is unmatched, 
             motion_region: motion_region.as_deref(),
             fps_actual,
         };
-        if !crate::screen_session::cloud_on() {
+        let prompt_low = prompt.to_ascii_lowercase();
+        let prompt_forces_local = [
+            "stay on this machine",
+            "stay local",
+            "keep it local",
+            "local only",
+            "offline only",
+        ]
+        .iter()
+        .any(|k| prompt_low.contains(k));
+        if !crate::screen_session::cloud_on() || prompt_forces_local {
             crate::screen_session::log_frame_sent("local", total_bytes, &class, &window_id);
             return match run_ollama_vision_with_frames(OllamaVisionReq {
                 client,
@@ -549,7 +559,11 @@ Use the local face-gallery identity block when present. If a face is unmatched, 
             })
             .await
             {
-                Ok(val) => Ok(val),
+                Ok(mut val) => {
+                    val["vision_egress"] = json!("local");
+                    val["vision_provider"] = json!("ollama");
+                    Ok(val)
+                }
                 Err(err) => Err(format!("local vision unavailable: {err}")),
             };
         }
@@ -558,12 +572,17 @@ Use the local face-gallery identity block when present. If a face is unmatched, 
             .trim()
             .to_ascii_lowercase();
         crate::screen_session::log_frame_sent(&provider, total_bytes, &class, &window_id);
-        return match provider.as_str() {
+        let cloud_res = match provider.as_str() {
             "nim" => try_nvidia_vision(client, meta, &openai_content).await,
             "gemini" => try_gemini_once(client, meta, &grounded_prompt, &frames).await,
             "openrouter" => try_openrouter_once(client, meta, &openai_content).await,
             other => Err(format!("unknown cloud vision provider {other}")),
         };
+        return cloud_res.map(|mut val| {
+            val["vision_egress"] = json!("cloud");
+            val["vision_provider"] = json!(provider);
+            val
+        });
     }
 
     static GEMINI_COOLDOWN_UNTIL: std::sync::atomic::AtomicU64 =

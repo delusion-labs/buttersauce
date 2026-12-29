@@ -1024,6 +1024,7 @@ async fn sandbox_exec_replay_of_historical_failures_and_tool_call_logging() {
 
 #[test]
 fn explicit_live_vision_matches_current_screen_and_skips_ui_code_prompts() {
+    // True positives: explicit live screen inspection
     assert_eq!(
         explicit_live_vision_source(
             "Look at my current screen and describe exactly what you see. Quote visible window titles and text."
@@ -1035,13 +1036,34 @@ fn explicit_live_vision_matches_current_screen_and_skips_ui_code_prompts() {
         Some("screen")
     );
     assert_eq!(
-        explicit_live_vision_source("Create a login screen component in React"),
-        None
+        explicit_live_vision_source("What window is open right now?"),
+        Some("screen")
     );
-    assert_eq!(
-        explicit_live_vision_source("What is CSS screen width breakpoint for mobile?"),
-        None
-    );
+
+    // False-trigger guards: coding, OS questions, display settings, and code references
+    for non_capture in [
+        "create a login screen component",
+        "Create a login screen component in React",
+        "look at my current code",
+        "look at this function in main.rs",
+        "design a settings screen for my app",
+        "What is CSS screen width breakpoint for mobile?",
+        "check my screen resolution",
+        "how do I take a screenshot on Ubuntu?",
+        "what window manager does Pop!_OS use?",
+        "fix screen tearing on NVIDIA Linux",
+        "build a splash screen",
+    ] {
+        assert_eq!(
+            explicit_live_vision_source(non_capture),
+            None,
+            "explicit_live_vision_source must NOT capture screen for {non_capture:?}"
+        );
+        assert!(
+            !needs_live_screen_context(non_capture),
+            "needs_live_screen_context must NOT capture screen for {non_capture:?}"
+        );
+    }
 }
 
 #[test]
