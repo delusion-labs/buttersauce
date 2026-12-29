@@ -1021,3 +1021,46 @@ async fn sandbox_exec_replay_of_historical_failures_and_tool_call_logging() {
         eprintln!("cleanup tmp_db failed: {err}");
     }
 }
+
+#[test]
+fn explicit_live_vision_matches_current_screen_and_skips_ui_code_prompts() {
+    assert_eq!(
+        explicit_live_vision_source(
+            "Look at my current screen and describe exactly what you see. Quote visible window titles and text."
+        ),
+        Some("screen")
+    );
+    assert_eq!(
+        explicit_live_vision_source("Describe my screen right now"),
+        Some("screen")
+    );
+    assert_eq!(
+        explicit_live_vision_source("Create a login screen component in React"),
+        None
+    );
+    assert_eq!(
+        explicit_live_vision_source("What is CSS screen width breakpoint for mobile?"),
+        None
+    );
+}
+
+#[test]
+fn instant_folder_open_and_list_match_tilde_and_standard_folders() {
+    assert_eq!(
+        super::turn::match_instant_folder_open("open ~/Desktop"),
+        Some(("Desktop".into(), "~/Desktop".into()))
+    );
+    assert_eq!(
+        super::turn::match_instant_folder_open("open my downloads folder"),
+        Some(("Downloads".into(), "Downloads".into()))
+    );
+    assert_eq!(
+        super::turn::match_instant_folder_open("open Desktop and delete foo"),
+        None
+    );
+    let list_hit = super::turn::match_instant_folder_list("what's on my desktop?");
+    if crate::config::default_home_dir().join("Desktop").is_dir() {
+        assert!(list_hit.is_some(), "expected Desktop folder list match");
+    }
+    assert!(super::turn::match_instant_folder_list("what is on my screen?").is_none());
+}

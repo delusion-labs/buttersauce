@@ -1284,7 +1284,64 @@ async fn resolve_ollama_stream_model(http: &reqwest::Client, ollama_base: &str) 
             !low.contains("embed") && !low.contains("nomic") && !low.contains("bge")
         })
         .collect();
-    for preferred in ["hermes3", "llama3", "qwen2.5:7b", "qwen2.5", "mistral"] {
+    if names.is_empty() {
+        return None;
+    }
+
+    // 1. Honor explicit Ollama worker model configured in Settings (`settings_models.json`).
+    let settings_path = data_dir().join("settings_models.json");
+    if let Ok(raw) = std::fs::read_to_string(&settings_path) {
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            if let Some(worker) = v
+                .pointer("/roles/worker")
+                .and_then(Value::as_str)
+                .and_then(|s| s.strip_prefix("ollama:"))
+                .filter(|m| !m.to_ascii_lowercase().contains("vl"))
+            {
+                if let Some(matched) = names.iter().find(|n| n.as_str() == worker) {
+                    return Some(matched.clone());
+                }
+            }
+        }
+    }
+
+    // 2. Reuse an already-warm non-VLM chat model currently resident in VRAM (0 ms cold-load penalty).
+    let ps_url = format!("{ollama_base}/api/ps");
+    if let Ok(ps_resp) = http
+        .get(&ps_url)
+        .timeout(std::time::Duration::from_millis(800))
+        .send()
+        .await
+    {
+        if ps_resp.status().is_success() {
+            if let Ok(ps_body) = ps_resp.json::<Value>().await {
+                if let Some(running) = ps_body.get("models").and_then(Value::as_array) {
+                    for m in running {
+                        if let Some(name) = m.get("name").and_then(Value::as_str) {
+                            let low = name.to_ascii_lowercase();
+                            if !low.contains("embed")
+                                && !low.contains("nomic")
+                                && !low.contains("bge")
+                                && !low.contains("vl")
+                            {
+                                return Some(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Prefer fast, responsive local models first (llama3.2 ~2 GB -> 7B/8B -> 14B).
+    for preferred in [
+        "llama3.2",
+        "qwen2.5:7b",
+        "hermes3",
+        "llama3",
+        "qwen2.5",
+        "mistral",
+    ] {
         if let Some(found) = names.iter().find(|n| {
             let low = n.to_ascii_lowercase();
             low.contains(preferred) && !low.contains("vl")

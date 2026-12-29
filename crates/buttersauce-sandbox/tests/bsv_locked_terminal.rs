@@ -249,8 +249,7 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
             assert!(
                 !out.success,
                 "packaged bsv drill against locked vault MUST refuse; stdout={} stderr={}",
-                out.stdout,
-                out.stderr
+                out.stdout, out.stderr
             );
         }
         Err(err) => {
@@ -265,10 +264,7 @@ async fn locked_vault_with_bsv_passphrase_and_tty_refuses_drill_without_prompt_o
     std::env::set_var("BSV_HOME", &home);
     let run_res = tokio::time::timeout(
         Duration::from_secs(5),
-        buttersauce_sandbox::run_async(
-            "bsv",
-            &["run", "--profile", "github", "--", "true"],
-        ),
+        buttersauce_sandbox::run_async("bsv", &["run", "--profile", "github", "--", "true"]),
     )
     .await
     .expect("bsv run MUST NOT hang waiting for a terminal passphrase prompt");

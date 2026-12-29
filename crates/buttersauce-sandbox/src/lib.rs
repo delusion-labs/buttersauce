@@ -59,8 +59,8 @@ fn is_bsv_packaged_mode_with_overrides(envs: &[(&str, &str)]) -> bool {
     if bsv_system.as_deref() == Some("1") {
         return true;
     }
-    let has_bsv_home = envs.iter().any(|(k, _)| *k == "BSV_HOME")
-        || std::env::var_os("BSV_HOME").is_some();
+    let has_bsv_home =
+        envs.iter().any(|(k, _)| *k == "BSV_HOME") || std::env::var_os("BSV_HOME").is_some();
     !has_bsv_home && Path::new("/usr/bin/buttersauce-vaultd").is_file()
 }
 
@@ -182,9 +182,9 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
         | "ss" | "ps" | "mkdir" | "install" | "addr2line" | "lsusb" | "v4l2-ctl" | "df"
         | "free" | "uptime" | "lsblk" | "import" | "xwininfo" | "date" | "timedatectl" | "ls"
         | "find" | "tail" | "wc" | "stat" | "file" | "grep" | "du" | "sha256sum"
-        | "gnome-text-editor" | "gedit" | "xdg-open" | "hostnamectl" | "prlimit" | "secret-tool"
-        | "pdftotext" | "pdftoppm" | "grim" | "gdbus"
-        | "bash" | "sh" | "dash" | "zsh" => Some((
+        | "gnome-text-editor" | "gedit" | "xdg-open" | "hostnamectl" | "prlimit"
+        | "secret-tool" | "pdftotext" | "pdftoppm" | "grim" | "gdbus" | "bash" | "sh" | "dash"
+        | "zsh" => Some((
             vec![
                 PathBuf::from(format!("/usr/bin/{name}")),
                 PathBuf::from(format!("/bin/{name}")),
@@ -267,7 +267,14 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
             }
             Some((cands, extra))
         }
-        "ruff" | "tsc" | "wasmtime" | "edge-tts" | "whisper" | "piper" | "agy" | "buttersauce-smartctl" => {
+        "ruff"
+        | "tsc"
+        | "wasmtime"
+        | "edge-tts"
+        | "whisper"
+        | "piper"
+        | "agy"
+        | "buttersauce-smartctl" => {
             let mut cands = vec![
                 PathBuf::from(format!("/usr/bin/{name}")),
                 PathBuf::from(format!("/bin/{name}")),
@@ -300,7 +307,8 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
                     extra.push(canon);
                 }
             }
-            let manifest_bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/buttersauce-piper");
+            let manifest_bin =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/buttersauce-piper");
             if let Some(dir) = manifest_bin.parent() {
                 if let Ok(canon) = std::fs::canonicalize(dir) {
                     extra.push(canon);
@@ -308,7 +316,11 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
             }
             cands.push(manifest_bin);
             if let Some(h) = home {
-                for sub in ["buttersauce/bin", ".local/bin", ".local/share/buttersauce/bin"] {
+                for sub in [
+                    "buttersauce/bin",
+                    ".local/bin",
+                    ".local/share/buttersauce/bin",
+                ] {
                     let dir = h.join(sub);
                     cands.push(dir.join("buttersauce-piper"));
                     if let Ok(canon) = std::fs::canonicalize(&dir) {
@@ -365,7 +377,9 @@ fn pinned_candidates(name: &str) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
 /// Strictly resolve an allowlisted binary name (or pinned canonical path) to a verified `PathBuf`.
 pub fn resolve_allowed_bin(bin: &str) -> Result<PathBuf, SandboxError> {
     if bin.is_empty() {
-        return Err(SandboxError("buttersauce-sandbox: empty binary name".into()));
+        return Err(SandboxError(
+            "buttersauce-sandbox: empty binary name".into(),
+        ));
     }
 
     let has_sep = bin.contains('/') || bin.contains('\\');
@@ -374,9 +388,13 @@ pub fn resolve_allowed_bin(bin: &str) -> Result<PathBuf, SandboxError> {
         let logical = input_path
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| SandboxError(format!("buttersauce-sandbox: invalid binary path `{bin}`")))?;
+            .ok_or_else(|| {
+                SandboxError(format!("buttersauce-sandbox: invalid binary path `{bin}`"))
+            })?;
         let (cands, extra_dirs) = pinned_candidates(logical).ok_or_else(|| {
-            SandboxError(format!("buttersauce-sandbox: binary `{bin}` not on allowlist"))
+            SandboxError(format!(
+                "buttersauce-sandbox: binary `{bin}` not on allowlist"
+            ))
         })?;
         let input_canon = std::fs::canonicalize(input_path).map_err(|_| {
             SandboxError(format!(
@@ -397,8 +415,11 @@ pub fn resolve_allowed_bin(bin: &str) -> Result<PathBuf, SandboxError> {
         )));
     }
 
-    let (cands, extra_dirs) = pinned_candidates(bin)
-        .ok_or_else(|| SandboxError(format!("buttersauce-sandbox: binary `{bin}` not on allowlist")))?;
+    let (cands, extra_dirs) = pinned_candidates(bin).ok_or_else(|| {
+        SandboxError(format!(
+            "buttersauce-sandbox: binary `{bin}` not on allowlist"
+        ))
+    })?;
     for cand in &cands {
         if cand.exists() {
             if let Ok(canon) = std::fs::canonicalize(cand) {
@@ -460,7 +481,8 @@ pub fn validate_argv(bin: &str, args: &[impl AsRef<OsStr>]) -> Result<(), String
         for a in &args {
             if a == "-c" || a == "-lc" {
                 return Err(
-                    "buttersauce-sandbox: python3 -c forbidden — use a .py file path on argv".into(),
+                    "buttersauce-sandbox: python3 -c forbidden — use a .py file path on argv"
+                        .into(),
                 );
             }
         }
@@ -561,7 +583,9 @@ pub async fn run_async_stdin(
             if err.kind() == std::io::ErrorKind::BrokenPipe {
                 debug!(bin, "child closed stdin early (BrokenPipe)");
             } else {
-                return Err(format!("buttersauce-sandbox run_async_stdin write {bin}: {err}"));
+                return Err(format!(
+                    "buttersauce-sandbox run_async_stdin write {bin}: {err}"
+                ));
             }
         }
         if let Err(err) = stdin.shutdown().await {
@@ -618,7 +642,12 @@ pub async fn run_async_in_env(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
         if bin == "git" {
-            for k in ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] {
+            for k in [
+                "GIT_DIR",
+                "GIT_INDEX_FILE",
+                "GIT_WORK_TREE",
+                "GIT_COMMON_DIR",
+            ] {
                 cmd.env_remove(k);
             }
         }
@@ -645,7 +674,12 @@ pub fn run_in(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
         if bin == "git" {
-            for k in ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"] {
+            for k in [
+                "GIT_DIR",
+                "GIT_INDEX_FILE",
+                "GIT_WORK_TREE",
+                "GIT_COMMON_DIR",
+            ] {
                 cmd.env_remove(k);
             }
         }
@@ -784,7 +818,9 @@ pub async fn spawn_bwrap_async(
 fn resolve_mcp_command(command: &str) -> Result<PathBuf, SandboxError> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
-        return Err(SandboxError("buttersauce-sandbox: empty MCP command".into()));
+        return Err(SandboxError(
+            "buttersauce-sandbox: empty MCP command".into(),
+        ));
     }
     let path = Path::new(trimmed);
     if trimmed.contains('/') || trimmed.contains('\\') {
@@ -991,7 +1027,12 @@ async fn exec_bwrap_args_timeout(
     let bin = args.remove(0);
     let rest: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let limit = timeout_s.clamp(1, 60);
-    match tokio::time::timeout(std::time::Duration::from_secs(limit), run_async(&bin, &rest)).await {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(limit),
+        run_async(&bin, &rest),
+    )
+    .await
+    {
         Ok(res) => res.map_err(|e| e.to_string()),
         Err(_) => Err(format!(
             "buttersauce-sandbox: bwrap command timed out ({limit}s limit)"
@@ -1312,7 +1353,8 @@ mod tests {
 
     #[tokio::test]
     async fn bwrap_ro_workspace_reads_allowed_dir_blocks_writes_and_ssh() {
-        let scratch = std::env::temp_dir().join(format!("buttersauce_ro_scratch_{}", std::process::id()));
+        let scratch =
+            std::env::temp_dir().join(format!("buttersauce_ro_scratch_{}", std::process::id()));
         let desk = std::env::temp_dir().join(format!("buttersauce_ro_desk_{}", std::process::id()));
         if let Err(err) = std::fs::create_dir_all(&scratch) {
             panic!("failed to create scratch dir: {err}");
@@ -1406,7 +1448,8 @@ mod tests {
 
     #[test]
     fn resolve_allowed_bin_accepts_buttersauce_piper() {
-        let workspace_piper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/buttersauce-piper");
+        let workspace_piper =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/buttersauce-piper");
         if workspace_piper.exists() {
             let path_s = workspace_piper.display().to_string();
             let resolved = resolve_allowed_bin(&path_s);
@@ -1460,14 +1503,7 @@ mod tests {
         // Mutating/passphrase/approver/list subcommands must be rejected at argv validation.
         if resolve_allowed_bin("bsv").is_ok() {
             for forbidden in [
-                "init",
-                "unlock",
-                "lock",
-                "import",
-                "rm",
-                "vault",
-                "approver",
-                "list",
+                "init", "unlock", "lock", "import", "rm", "vault", "approver", "list",
             ] {
                 let res = validate_argv("bsv", &[forbidden]);
                 assert!(

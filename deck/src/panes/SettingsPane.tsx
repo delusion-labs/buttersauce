@@ -571,9 +571,9 @@ export function SettingsPane({
             args:
               mcpTransport === "stdio"
                 ? mcpArgs
-                    .split(/\s+/)
-                    .map((s) => s.trim())
-                    .filter(Boolean)
+                  .split(/\s+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
                 : [],
             auth_type: mcpAuthType,
             vault_key_id: mcpVaultKeyId.trim() || null,
@@ -1220,8 +1220,7 @@ export function SettingsPane({
                     </p>
                   </div>
                   <span
-                    className={`settings-status-pill ${
-                      vaultBroker?.installed
+                    className={`settings-status-pill ${vaultBroker?.installed
                         ? vaultBroker.ok === false
                           ? "err"
                           : vaultBroker.unlocked
@@ -1230,7 +1229,7 @@ export function SettingsPane({
                         : vaultBroker?.ok === false
                           ? "err"
                           : "neutral"
-                    }`}
+                      }`}
                     data-testid="settings-vault-broker-status"
                   >
                     {vaultBroker?.installed

@@ -481,13 +481,13 @@ pub struct TurnContext<'a> {
 }
 
 /// Execute a cognitive turn: WorldPolicy -> failure-aware memory -> native tool-calling -> SSE stream.
-fn match_instant_folder_open(raw: &str) -> Option<(&'static str, &'static str)> {
-    let low = raw
-        .trim()
+pub(super) fn match_instant_folder_open(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    let low = trimmed
         .to_ascii_lowercase()
         .replace(['.', ',', '!', '?'], " ");
     let words: Vec<&str> = low.split_whitespace().collect();
-    if words.is_empty() || words.len() > 8 {
+    if words.is_empty() || words.len() > 10 {
         return None;
     }
     if !words
@@ -499,10 +499,23 @@ fn match_instant_folder_open(raw: &str) -> Option<(&'static str, &'static str)> 
     if words.iter().any(|w| {
         matches!(
             *w,
-            "and" | "then" | "create" | "delete" | "find" | "search" | "read"
+            "and" | "then" | "create" | "delete" | "find" | "search" | "read" | "list" | "files"
         )
     }) {
         return None;
+    }
+    // Match explicit `~/...` or `/home/...` directory paths directly
+    for tok in trimmed.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '!' | '?' | '`'));
+        if clean.starts_with("~/") || clean.starts_with("/home/") {
+            let clean = clean.trim_end_matches('.');
+            let label = clean
+                .rsplit('/')
+                .find(|s| !s.is_empty())
+                .unwrap_or(clean)
+                .to_string();
+            return Some((label, clean.to_string()));
+        }
     }
     for (needle, label, shortcut) in [
         ("desktop", "Desktop", "Desktop"),
@@ -514,12 +527,101 @@ fn match_instant_folder_open(raw: &str) -> Option<(&'static str, &'static str)> 
         ("photos", "Pictures", "Pictures"),
         ("music", "Music", "Music"),
         ("videos", "Videos", "Videos"),
+        ("home", "Home", "~"),
     ] {
         if words.contains(&needle) {
-            return Some((label, shortcut));
+            return Some((label.to_string(), shortcut.to_string()));
         }
     }
     None
+}
+
+/// Deterministic <5ms fast-path for listing real files in standard user folders
+/// (e.g. "list my desktop", "what's on my desktop", "show files in downloads").
+pub(super) fn match_instant_folder_list(raw: &str) -> Option<(String, std::path::PathBuf)> {
+    let trimmed = raw.trim();
+    let low = trimmed
+        .to_ascii_lowercase()
+        .replace(['.', ',', '!', '?'], " ");
+    let words: Vec<&str> = low.split_whitespace().collect();
+    if words.is_empty() || words.len() > 12 {
+        return None;
+    }
+    let asks_list = words
+        .iter()
+        .any(|w| matches!(*w, "list" | "ls" | "files" | "contents" | "inside"))
+        || low.contains("what is on my")
+        || low.contains("what's on my")
+        || low.contains("whats on my")
+        || low.contains("what is in my")
+        || low.contains("what's in my")
+        || low.contains("whats in my");
+    if !asks_list {
+        return None;
+    }
+    if words.iter().any(|w| {
+        matches!(
+            *w,
+            "create" | "delete" | "remove" | "edit" | "run" | "launch" | "open" | "screen"
+        )
+    }) {
+        return None;
+    }
+    let home = crate::config::default_home_dir();
+    for tok in trimmed.split_whitespace() {
+        let clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '!' | '?' | '`'));
+        if let Some(rest) = clean.strip_prefix("~/") {
+            let p = home.join(rest.trim_end_matches('.'));
+            if p.is_dir() {
+                let label = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(clean)
+                    .to_string();
+                return Some((label, p));
+            }
+        }
+    }
+    for (needle, label, sub) in [
+        ("desktop", "Desktop", "Desktop"),
+        ("downloads", "Downloads", "Downloads"),
+        ("download", "Downloads", "Downloads"),
+        ("documents", "Documents", "Documents"),
+        ("document", "Documents", "Documents"),
+        ("pictures", "Pictures", "Pictures"),
+        ("photos", "Pictures", "Pictures"),
+        ("music", "Music", "Music"),
+        ("videos", "Videos", "Videos"),
+    ] {
+        if words.contains(&needle) {
+            let p = home.join(sub);
+            if p.is_dir() {
+                return Some((label.to_string(), p));
+            }
+        }
+    }
+    None
+}
+
+fn vision_prompt_needs_followup_tools(user_text: &str) -> bool {
+    let low = user_text.to_ascii_lowercase();
+    [
+        "and fix",
+        "and edit",
+        "and open",
+        "and run",
+        "and create",
+        "and write",
+        "and save",
+        "and search",
+        "and delete",
+        "fix the error",
+        "fix this bug",
+        "remember ",
+        "save this",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
 }
 
 /// Deterministic <15ms fast-path for launching a `.py` file on `~/Desktop`
@@ -953,16 +1055,82 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         }
     }
 
+    // Deterministic <5ms fast-path for listing real files in standard user folders (zero hallucinations)
+    if let Some((label, dir_path)) = match_instant_folder_list(user_text) {
+        if let Ok(rd) = std::fs::read_dir(&dir_path) {
+            let mut dirs: Vec<String> = Vec::new();
+            let mut files: Vec<String> = Vec::new();
+            for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                if ent.path().is_dir() {
+                    dirs.push(format!("{name}/"));
+                } else {
+                    files.push(name);
+                }
+            }
+            dirs.sort();
+            files.sort();
+            let total = dirs.len() + files.len();
+            let mut combined = dirs;
+            combined.extend(files);
+            let shown: Vec<String> = combined.iter().take(40).cloned().collect();
+            let speech = if shown.is_empty() {
+                format!("Your {label} folder ({}) is empty.", dir_path.display())
+            } else if total > shown.len() {
+                format!(
+                    "{label} ({}, showing {} of {} items):\n- {}",
+                    dir_path.display(),
+                    shown.len(),
+                    total,
+                    shown.join("\n- ")
+                )
+            } else {
+                format!(
+                    "{label} ({}, {} items):\n- {}",
+                    dir_path.display(),
+                    total,
+                    shown.join("\n- ")
+                )
+            };
+            return Ok(TurnOutcome {
+                speech: speech.clone(),
+                route: "fast_desktop_list".into(),
+                hud_card: json!({
+                    "type": "fast_desktop_list",
+                    "route": "fast_desktop_list",
+                    "path": dir_path.display().to_string(),
+                    "total": total,
+                    "entries": shown,
+                    "text": speech,
+                }),
+                waze_url: None,
+                apple_maps_url: None,
+                google_maps_url: None,
+                streamed_tts: false,
+                prompt_tokens: 0,
+                completion_tokens: 0,
+                cost_usd: 0.0,
+                escalated: false,
+                verifier_type: "deterministic_fast_path".into(),
+                verifier_passed: true,
+                family: "deterministic".into(),
+            });
+        }
+    }
+
     // Deterministic <15ms fast-path for standard user folder opens (zero LLM round-trip / zero VRAM spike)
     if let Some((label, shortcut)) = match_instant_folder_open(user_text) {
-        let res = super::desk_tools::desktop_open_op(shortcut).await;
+        let res = super::desk_tools::desktop_open_op(&shortcut).await;
         if res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
             let opened = res
                 .get("opened")
                 .and_then(|v| v.as_str())
-                .unwrap_or(shortcut)
+                .unwrap_or(&shortcut)
                 .to_string();
-            let speech = format!("Opened your {label} folder.");
+            let speech = format!("Opened your {label} folder ({opened}).");
             return Ok(TurnOutcome {
                 speech: speech.clone(),
                 route: "fast_desktop_open".into(),
@@ -1349,6 +1517,10 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
         std::collections::HashMap::new();
     let mut success_summaries: std::collections::HashMap<(String, String), String> =
         std::collections::HashMap::new();
+    let mut seen_failed_calls: std::collections::HashMap<(String, String), String> =
+        std::collections::HashMap::new();
+    let mut per_tool_calls: std::collections::HashMap<String, u8> =
+        std::collections::HashMap::new();
     let mut promise_nudges: u8 = 0;
     let mut needs_approval = false;
     let mut action_succeeded = false;
@@ -1442,6 +1614,83 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 )
             }));
             live_primed = true;
+        } else if let Some(vis_src) = explicit_live_vision_source(user_text) {
+            bb.emit(ButtersauceEvent::trace(
+                turn_id,
+                TraceEvent::Thought {
+                    step: 0,
+                    phase: "ReAct".into(),
+                    reasoning: format!("live vision guard: calling vision_look(source={vis_src})"),
+                    model: String::new(),
+                    elapsed_ms: 0,
+                },
+            ))
+            .await;
+            used_tools.push("vision_look".to_string());
+            let vis_args = json!({ "action": "look", "source": vis_src, "prompt": user_text });
+            let (vis_res, _) = execute_tool(0, "vision_look", &vis_args, &ctx).await;
+            let vis_ok = vis_res.get("ok").and_then(|v| v.as_bool()) == Some(true);
+            turn_tool_records.push(("vision_look".to_string(), vis_ok));
+            let analysis = vis_res
+                .get("analysis")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            if vis_ok {
+                captured_vision_this_turn.insert(vis_src.to_string(), vis_res.clone());
+                // Pure visual inspection: return the grounded VLM description directly in 1 pass
+                // (saves an extra text-LLM round-trip and eliminates "I cannot see your screen" refusals).
+                if let Some(direct_reply) = analysis.filter(|_| !vision_prompt_needs_followup_tools(user_text)) {
+                    let vlm_model = vis_res
+                        .get("model")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("vision")
+                        .to_string();
+                    return Ok(TurnOutcome {
+                        speech: direct_reply.clone(),
+                        route: "native_tools:vision_look".into(),
+                        hud_card: json!({
+                            "type": "vision_look",
+                            "route": "native_tools:vision_look",
+                            "source": vis_src,
+                            "model": vlm_model,
+                            "text": direct_reply,
+                        }),
+                        waze_url: None,
+                        apple_maps_url: None,
+                        google_maps_url: None,
+                        streamed_tts: false,
+                        prompt_tokens: turn_prompt_tokens,
+                        completion_tokens: turn_completion_tokens,
+                        cost_usd: turn_cost_usd,
+                        escalated: false,
+                        verifier_type: "vision_direct_grounding".into(),
+                        verifier_passed: true,
+                        family: "vision".into(),
+                    });
+                }
+                messages.push(json!({
+                    "role": "system",
+                    "content": format!(
+                        "Fresh live vision_look result (source={vis_src}): {vis_res}. Describe ONLY what is explicitly present in `analysis` and continue any requested workspace action."
+                    )
+                }));
+            } else {
+                let err = vis_res
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("live vision capture unavailable");
+                return Ok(primed_fail_closed_outcome(
+                    turn_id,
+                    format!("I could not inspect your {vis_src} right now: {err}"),
+                    "native_tools:vision_look",
+                    "vision_grounding",
+                    turn_prompt_tokens,
+                    turn_completion_tokens,
+                    turn_cost_usd,
+                ));
+            }
         } else if let Some(research_q) = explicit_live_research_query(user_text) {
             bb.emit(ButtersauceEvent::trace(
                 turn_id,
@@ -2678,6 +2927,43 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 }
             }
             let args_hash = crate::turn_log::hash_args(&tc.arguments);
+            if let Some(prev_err) = seen_failed_calls.get(&(tc.name.clone(), args_hash.clone())) {
+                warn!(turn_id, step, tool = %tc.name, args_hash = %args_hash, "LoopGuard: duplicate failing tool call skipped");
+                messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "name": tc.name,
+                    "content": json!({
+                        "ok": false,
+                        "loop_guard": "duplicate_failed_call",
+                        "error": prev_err,
+                        "hint": "This exact tool call already failed in this turn. Do not retry it; respond honestly using the failure reason."
+                    }).to_string(),
+                }));
+                continue;
+            }
+            let tool_count = per_tool_calls.get(&tc.name).copied().unwrap_or(0);
+            let singleton_cap = match tc.name.as_str() {
+                "geo_radar" | "sys_inspect" | "vision_look" => Some(2u8),
+                _ => None,
+            };
+            if let Some(cap) = singleton_cap {
+                if tool_count >= cap {
+                    warn!(turn_id, step, tool = %tc.name, count = tool_count, cap, "LoopGuard: per-tool call cap reached");
+                    messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "name": tc.name,
+                        "content": json!({
+                            "ok": false,
+                            "loop_guard": "per_tool_cap",
+                            "error": format!("{} reached max {cap} calls per turn", tc.name),
+                            "hint": "Synthesize your final answer now from the tool results already collected above. Do not call this tool again."
+                        }).to_string(),
+                    }));
+                    continue;
+                }
+            }
             if seen_success_calls
                 .get(&(tc.name.clone(), args_hash.clone()))
                 .copied()
@@ -2708,6 +2994,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 }));
                 continue;
             }
+            *per_tool_calls.entry(tc.name.clone()).or_insert(0) += 1;
             used_tools.push(tc.name.clone());
             let tool_started = std::time::Instant::now();
             let (mut res, mut geo) =
@@ -2766,9 +3053,13 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
                 action_succeeded = true;
             }
             if !tool_ok {
-                if let Some(err) = res.get("error").and_then(|v| v.as_str()) {
-                    blocked_reason = Some(err.to_string());
-                }
+                let err_str = res
+                    .get("error")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("tool call failed")
+                    .to_string();
+                seen_failed_calls.insert((tc.name.clone(), args_hash.clone()), err_str.clone());
+                blocked_reason = Some(err_str);
             }
             turn_tool_records.push((tc.name.clone(), tool_ok));
             let snippet: String = res.to_string().chars().take(280).collect();

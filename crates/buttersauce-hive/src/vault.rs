@@ -293,11 +293,11 @@ pub fn parse_bsv_status_json(raw: &str) -> Result<Value, String> {
         .get("daemon")
         .and_then(Value::as_str)
         .unwrap_or("buttersauce-vaultd");
-    let status = v
-        .get("status")
+    let status = v.get("status").and_then(Value::as_str).unwrap_or("unknown");
+    let version = v
+        .get("version")
         .and_then(Value::as_str)
         .unwrap_or("unknown");
-    let version = v.get("version").and_then(Value::as_str).unwrap_or("unknown");
     let initialized = v
         .get("initialized")
         .and_then(Value::as_bool)
