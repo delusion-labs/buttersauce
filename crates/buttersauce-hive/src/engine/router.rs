@@ -506,7 +506,7 @@ pub(super) fn explicit_live_vision_source(text: &str) -> Option<&'static str> {
         ]
         .iter()
         .any(|v| lower.contains(v));
-    if asks_screen_literal || asks_screen_dynamic {
+    if !is_ui_code_screen_query && (asks_screen_literal || asks_screen_dynamic) {
         return Some("screen");
     }
     let asks_camera = [

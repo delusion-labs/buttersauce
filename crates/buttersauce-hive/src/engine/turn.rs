@@ -562,24 +562,51 @@ pub(super) fn match_instant_folder_list(raw: &str) -> Option<(String, std::path:
     if words.iter().any(|w| {
         matches!(
             *w,
-            "create" | "delete" | "remove" | "edit" | "run" | "launch" | "open" | "screen"
+            "create"
+                | "delete"
+                | "remove"
+                | "edit"
+                | "run"
+                | "launch"
+                | "open"
+                | "screen"
+                | "find"
+                | "search"
+                | "grep"
+                | "filter"
+                | "newest"
+                | "largest"
+                | "size"
+                | "count"
         )
     }) {
         return None;
     }
     let home = crate::config::default_home_dir();
+    let canon_home = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
     for tok in trimmed.split_whitespace() {
         let clean = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '!' | '?' | '`'));
         if let Some(rest) = clean.strip_prefix("~/") {
-            let p = home.join(rest.trim_end_matches('.'));
-            if p.is_dir() {
-                let label = p
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(clean)
-                    .to_string();
-                return Some((label, p));
+            let candidate = home.join(rest.trim_end_matches('.'));
+            let Ok(canon) = std::fs::canonicalize(&candidate) else {
+                continue;
+            };
+            if !canon.starts_with(&canon_home) || !canon.is_dir() {
+                continue;
             }
+            let low_path = canon.display().to_string().to_ascii_lowercase();
+            if ["/.ssh", "/.gnupg", "/.aws", "/.config/buttersauce", "/.config/aiden"]
+                .iter()
+                .any(|f| low_path.contains(f))
+            {
+                continue;
+            }
+            let label = canon
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(clean)
+                .to_string();
+            return Some((label, canon));
         }
     }
     for (needle, label, sub) in [
@@ -752,6 +779,9 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
     let (window_title, screen_note) = if crate::screen_session::is_on()
         && !bench_mode()
         && needs_live_screen_context(ctx.user_text)
+        && explicit_live_vision_source(ctx.user_text).is_none()
+        && match_instant_folder_list(ctx.user_text).is_none()
+        && match_instant_folder_open(ctx.user_text).is_none()
     {
         let cached = crate::screen_session::fresh_window_title(2_000);
         let window_title = if cached.is_empty() {
