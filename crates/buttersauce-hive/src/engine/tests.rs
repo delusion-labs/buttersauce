@@ -1111,6 +1111,16 @@ fn explicit_live_sys_inspect_scope_handles_memory_stats_alone_and_combined() {
         ),
         Some("all")
     );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope(
+            "Show my SQLite memory stats and the current time"
+        ),
+        Some("all")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("What is the current time?"),
+        Some("clock")
+    );
     // Opening/showing the memory graph UI must not be hijacked as telemetry stats.
     assert_eq!(
         super::router::explicit_live_sys_inspect_scope("Show my memory graph"),

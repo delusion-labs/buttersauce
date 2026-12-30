@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 
 use super::{GraphError, SemanticWorkspace};
@@ -270,37 +270,42 @@ impl SemanticWorkspace {
 
     pub fn memory_health_stats(&self) -> Result<Value, GraphError> {
         let vec_ready = self.vector_enabled();
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| GraphError::Msg("lock".into()))?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let semantic_nodes_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM semantic_nodes", [], |r| r.get(0))?;
-        let durable_nodes_count: i64 = conn.query_row(
+            tx.query_row("SELECT COUNT(*) FROM semantic_nodes", [], |r| r.get(0))?;
+        let durable_nodes_count: i64 = tx.query_row(
             "SELECT COUNT(*) FROM semantic_nodes
              WHERE domain IN ('episode','fact','research','skill','person','pinned','failure','turn')",
             [],
             |r| r.get(0),
         )?;
         let vector_count: i64 = if vec_ready {
-            conn.query_row("SELECT COUNT(*) FROM semantic_node_vec_rowids", [], |r| {
-                r.get(0)
-            })
-            .unwrap_or(0)
+            tx.query_row(
+                "SELECT COUNT(*)
+                 FROM semantic_node_vec_rowids v
+                 INNER JOIN semantic_nodes n ON n.id = v.rowid
+                 WHERE n.domain IN ('episode','fact','research','skill','person','pinned','failure','turn')",
+                [],
+                |r| r.get(0),
+            )?
         } else {
             0
         };
         let semantic_changes_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM semantic_changes", [], |r| r.get(0))?;
+            tx.query_row("SELECT COUNT(*) FROM semantic_changes", [], |r| r.get(0))?;
         let entities_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM entities", [], |r| r.get(0))?;
-        let edges_count: i64 = conn.query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0))?;
-        let skills_count: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0))?;
+            tx.query_row("SELECT COUNT(*) FROM entities", [], |r| r.get(0))?;
+        let edges_count: i64 = tx.query_row("SELECT COUNT(*) FROM edges", [], |r| r.get(0))?;
+        let skills_count: i64 = tx.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0))?;
         let verified_skills_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM skills WHERE verified = 1", [], |r| {
+            tx.query_row("SELECT COUNT(*) FROM skills WHERE verified = 1", [], |r| {
                 r.get(0)
             })?;
-        let pinned_count: i64 = conn.query_row(
+        let pinned_count: i64 = tx.query_row(
             "SELECT COUNT(*) FROM semantic_nodes
              WHERE (json_valid(metadata) AND json_extract(metadata, '$.pinned') = 1)
                 OR (domain = 'pinned' AND (NOT json_valid(metadata) OR json_extract(metadata, '$.pinned') IS NULL))",
@@ -309,7 +314,7 @@ impl SemanticWorkspace {
         )?;
         let mut domain_counts = serde_json::Map::new();
         {
-            let mut stmt = conn.prepare(
+            let mut stmt = tx.prepare(
                 "SELECT domain, COUNT(*) FROM semantic_nodes
                  WHERE domain IN ('episode','fact','research','skill','person','pinned','failure','turn')
                  GROUP BY domain ORDER BY COUNT(*) DESC",
@@ -320,6 +325,7 @@ impl SemanticWorkspace {
                 domain_counts.insert(dom, serde_json::json!(count));
             }
         }
+        tx.finish()?;
         let vector_coverage_pct = if durable_nodes_count == 0 {
             100.0
         } else {

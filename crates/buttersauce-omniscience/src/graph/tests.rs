@@ -531,3 +531,74 @@ fn prune_telemetry_domains_reclaims_orphaned_changes_despite_stale_consumer() {
         "expected dead semantic_changes to reclaim past tail floor 2000 despite stale test cursor, got {rem_changes}"
     );
 }
+
+#[test]
+fn memory_health_stats_counts_only_durable_vectors_for_coverage() {
+    let repo_vec = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/vec0.so");
+    assert!(repo_vec.exists(), "expected vendor/vec0.so");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("durable_vec_coverage.db");
+    let ws = SemanticWorkspace::open_with_vector_extension(&path, Some(&repo_vec))
+        .expect("open workspace with vec0.so");
+    let encoded = serde_json::to_string(&vec![0.1_f32; 768]).expect("encode embedding");
+    {
+        let conn = ws.conn.lock().expect("conn lock");
+        conn.execute(
+            "INSERT INTO semantic_nodes(id, domain, title, content, source, metadata, created_at)
+             VALUES (1, 'fact', 'durable-1', 'embedded durable node', 'test', '{}', 1000)",
+            [],
+        )
+        .expect("insert durable 1");
+        conn.execute(
+            "INSERT INTO semantic_nodes(id, domain, title, content, source, metadata, created_at)
+             VALUES (2, 'episode', 'durable-2', 'unembedded durable node', 'test', '{}', 1001)",
+            [],
+        )
+        .expect("insert durable 2");
+        conn.execute(
+            "INSERT INTO semantic_nodes(id, domain, title, content, source, metadata, created_at)
+             VALUES (3, 'mesh_scan', 'noisy-1', 'embedded non-durable telemetry', 'mesh', '{}', 1002)",
+            [],
+        )
+        .expect("insert non-durable");
+        conn.execute(
+            "INSERT INTO semantic_node_vec(rowid, embedding) VALUES (1, ?1)",
+            params![encoded],
+        )
+        .expect("insert durable vector");
+        conn.execute(
+            "INSERT INTO semantic_node_vec(rowid, embedding) VALUES (3, ?1)",
+            params![encoded],
+        )
+        .expect("insert non-durable vector");
+    }
+
+    let stats = ws.memory_health_stats().expect("memory_health_stats");
+    assert_eq!(stats["semantic_nodes_count"], 3);
+    assert_eq!(stats["durable_nodes_count"], 2);
+    assert_eq!(stats["vector_count"], 1);
+    assert_eq!(stats["vector_coverage_pct"], 50.0);
+}
+
+#[test]
+fn memory_health_stats_propagates_vector_query_errors() {
+    let repo_vec = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/vec0.so");
+    assert!(repo_vec.exists(), "expected vendor/vec0.so");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("broken_vec_table.db");
+    let ws = SemanticWorkspace::open_with_vector_extension(&path, Some(&repo_vec))
+        .expect("open workspace with vec0.so");
+    {
+        let conn = ws.conn.lock().expect("conn lock");
+        conn.execute_batch("DROP TABLE semantic_node_vec;")
+            .expect("drop semantic_node_vec");
+    }
+
+    let err = ws
+        .memory_health_stats()
+        .expect_err("expected missing vector table to fail instead of returning 0");
+    assert!(
+        err.to_string().contains("semantic_node_vec_rowids"),
+        "expected sqlite error referencing semantic_node_vec_rowids, got: {err}"
+    );
+}
