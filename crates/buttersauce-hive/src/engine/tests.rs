@@ -1094,9 +1094,15 @@ fn explicit_live_sys_inspect_scope_handles_memory_stats_alone_and_combined() {
         Some("memory")
     );
     assert_eq!(
-        super::router::explicit_live_sys_inspect_scope(
-            "Check how many durable nodes and vector count exist"
-        ),
+        super::router::explicit_live_sys_inspect_scope("How many durable nodes?"),
+        Some("memory")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("Show my memory health stats"),
+        Some("memory")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("SQLite memory stats?"),
         Some("memory")
     );
     assert_eq!(
@@ -1104,6 +1110,11 @@ fn explicit_live_sys_inspect_scope_handles_memory_stats_alone_and_combined() {
             "Check my GPU load, RAM usage, git branch, and SQLite memory stats"
         ),
         Some("all")
+    );
+    // Opening/showing the memory graph UI must not be hijacked as telemetry stats.
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("Show my memory graph"),
+        None
     );
     assert_eq!(
         super::router::explicit_live_sys_inspect_scope("Remember to buy milk tomorrow"),

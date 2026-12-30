@@ -602,6 +602,9 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
         "show",
         "inspect",
         "how much",
+        "how many",
+        "stats",
+        "count",
         "qual",
         "mostra",
         "verifica",
@@ -643,9 +646,10 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
         "sqlite memory",
         "durable nodes",
         "memory stats",
+        "memory health",
+        "memory graph stats",
         "vector count",
         "vectors in",
-        "memory graph",
     ]
     .iter()
     .any(|k| lower.contains(k));
