@@ -1086,3 +1086,27 @@ fn instant_folder_open_and_list_match_tilde_and_standard_folders() {
     }
     assert!(super::turn::match_instant_folder_list("what is on my screen?").is_none());
 }
+
+#[test]
+fn explicit_live_sys_inspect_scope_handles_memory_stats_alone_and_combined() {
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("Show my SQLite memory stats"),
+        Some("memory")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope(
+            "Check how many durable nodes and vector count exist"
+        ),
+        Some("memory")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope(
+            "Check my GPU load, RAM usage, git branch, and SQLite memory stats"
+        ),
+        Some("all")
+    );
+    assert_eq!(
+        super::router::explicit_live_sys_inspect_scope("Remember to buy milk tomorrow"),
+        None
+    );
+}

@@ -639,10 +639,21 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
     let wants_window = ["active window", "focused window", "current window"]
         .iter()
         .any(|k| lower.contains(k));
+    let wants_memory = [
+        "sqlite memory",
+        "durable nodes",
+        "memory stats",
+        "vector count",
+        "vectors in",
+        "memory graph",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
     let count = usize::from(wants_gpu)
         + usize::from(wants_sys)
         + usize::from(wants_git)
-        + usize::from(wants_window);
+        + usize::from(wants_window)
+        + usize::from(wants_memory);
     if count >= 2 {
         Some("all")
     } else if wants_gpu {
@@ -653,6 +664,8 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
         Some("git")
     } else if wants_window {
         Some("window")
+    } else if wants_memory {
+        Some("memory")
     } else {
         None
     }

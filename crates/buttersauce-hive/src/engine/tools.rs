@@ -27,13 +27,13 @@ pub(super) fn tool_schemas() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "sys_inspect",
-                "description": "Read live workstation telemetry: clocks, GPU (NVML), CPU/RAM (sysinfo), git status (libgit2), active X11 window.",
+                "description": "Read live workstation telemetry: clocks, GPU (NVML), CPU/RAM (sysinfo), git status (libgit2), SQLite memory health stats, and active X11 window.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "scope": {
                             "type": "string",
-                            "enum": ["all", "gpu", "sys", "git", "clock", "window"],
+                            "enum": ["all", "gpu", "sys", "git", "memory", "clock", "window"],
                             "description": "Which subsystem to inspect"
                         }
                     },
@@ -1228,24 +1228,64 @@ pub(super) async fn execute_tool_attempt(
                 let git = crate::world::sample_git_sync(&repo_root);
                 let win = crate::world::sample_active_window_sync();
                 let (utc, local, tz, london, ntp, unix) = crate::context::sample_clocks();
+                let memory_result: Option<Result<Value, String>> =
+                    if matches!(scope, "all" | "memory") {
+                        if let Some(mem) = memory {
+                            let ws = mem.workspace();
+                            match tokio::task::spawn_blocking(move || {
+                                ws.memory_health_stats().map_err(|e| e.to_string())
+                            })
+                            .await
+                            {
+                                Ok(Ok(stats)) => Some(Ok(stats)),
+                                Ok(Err(err)) => {
+                                    tracing::warn!(%err, "sys_inspect memory_health_stats failed");
+                                    Some(Err(err))
+                                }
+                                Err(err) => {
+                                    let msg = format!("memory stats task join error: {err}");
+                                    tracing::warn!(%msg, "sys_inspect memory_health_stats join failed");
+                                    Some(Err(msg))
+                                }
+                            }
+                        } else {
+                            Some(Err("semantic memory store unavailable".into()))
+                        }
+                    } else {
+                        None
+                    };
                 match scope {
                     "gpu" => json!({ "ok": true, "gpu": gpu }),
                     "sys" => json!({ "ok": true, "sys": sys }),
                     "git" => json!({ "ok": true, "git": git }),
+                    "memory" => match memory_result {
+                        Some(Ok(stats)) => json!({ "ok": true, "memory": stats }),
+                        Some(Err(err)) => json!({ "ok": false, "error": err }),
+                        None => json!({ "ok": false, "error": "memory stats not queried" }),
+                    },
                     "clock" => json!({
                         "ok": true, "utc": utc, "local": local, "tz": tz,
                         "london": london, "ntp": ntp, "unix": unix
                     }),
                     "window" => json!({ "ok": true, "active_window": win }),
-                    _ => json!({
-                        "ok": true,
-                        "gpu": gpu,
-                        "sys": sys,
-                        "git": git,
-                        "active_window": win,
-                        "clock_local": local,
-                        "clock_utc": utc,
-                    }),
+                    _ => {
+                        let (memory_val, memory_err) = match memory_result {
+                            Some(Ok(stats)) => (Some(stats), None),
+                            Some(Err(err)) => (None, Some(err)),
+                            None => (None, None),
+                        };
+                        json!({
+                            "ok": true,
+                            "gpu": gpu,
+                            "sys": sys,
+                            "git": git,
+                            "memory": memory_val,
+                            "memory_error": memory_err,
+                            "active_window": win,
+                            "clock_local": local,
+                            "clock_utc": utc,
+                        })
+                    }
                 }
             }
             "memory_recall" => {

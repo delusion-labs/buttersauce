@@ -1605,7 +1605,7 @@ pub async fn run_cognitive_turn(ctx: TurnContext<'_>) -> Result<TurnOutcome, Str
             messages.push(json!({
                 "role": "system",
                 "content": format!(
-                    "Live sys_inspect result (scope={scope}): {sys_res}. Answer the operator from this telemetry only. Do not call tools. Include the live GPU load and git branch when those fields are present."
+                    "Live sys_inspect result (scope={scope}): {sys_res}. Answer the operator from this telemetry only. Do not call tools. Include the live GPU load, git branch, and SQLite memory stats when those fields are present. Never invent numbers for fields not present in sys_inspect."
                 )
             }));
             live_primed = true;
