@@ -653,11 +653,22 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
     ]
     .iter()
     .any(|k| lower.contains(k));
+    let wants_clock = [
+        "current time",
+        "what time",
+        "local time",
+        "utc time",
+        "system clock",
+        "current clock",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
     let count = usize::from(wants_gpu)
         + usize::from(wants_sys)
         + usize::from(wants_git)
         + usize::from(wants_window)
-        + usize::from(wants_memory);
+        + usize::from(wants_memory)
+        + usize::from(wants_clock);
     if count >= 2 {
         Some("all")
     } else if wants_gpu {
@@ -670,6 +681,8 @@ pub(super) fn explicit_live_sys_inspect_scope(text: &str) -> Option<&'static str
         Some("window")
     } else if wants_memory {
         Some("memory")
+    } else if wants_clock {
+        Some("clock")
     } else {
         None
     }
